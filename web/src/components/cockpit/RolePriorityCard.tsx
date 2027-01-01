@@ -45,7 +45,7 @@ export const RolePriorityCard = memo(function RolePriorityCard({
   return (
     <div
       data-testid="role-priority-card"
-      className={`obsidian-stage rounded-2xl border px-3.5 py-2.5 space-y-2.5 text-[11.5px] ${
+      className={`obsidian-stage rounded-2xl border px-3.5 py-2.5 space-y-2.5 text-[12px] ${
         isOurPerspective
           ? "border-[#38BDF8]/30"
           : "border-[#F43F5E]/35"
@@ -55,7 +55,7 @@ export const RolePriorityCard = memo(function RolePriorityCard({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span
-            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide shrink-0 ${
+            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[12px] font-bold uppercase tracking-wide shrink-0 ${
               isOurPerspective
                 ? "border-[#38BDF8]/35 bg-[#38BDF8]/15 text-[#7DD3FC]"
                 : "border-[#FB7185]/35 bg-[#F43F5E]/16 text-[#FDA4AF]"
@@ -74,7 +74,7 @@ export const RolePriorityCard = memo(function RolePriorityCard({
           type="button"
           onClick={() => setExpanded((e) => !e)}
           aria-expanded={expanded}
-          className="inline-flex items-center gap-1 rounded-md bg-white/[0.06] px-2 py-0.5 text-[10.5px] font-semibold text-[#CBD5E1] hover:bg-white/[0.12] hover:text-white cursor-pointer shrink-0"
+          className="inline-flex items-center gap-1 rounded-md bg-white/[0.06] px-2 py-0.5 text-[12px] font-semibold text-[#CBD5E1] hover:bg-white/[0.12] hover:text-white cursor-pointer shrink-0"
         >
           <span>{expanded ? "Hide" : "Expand"}</span>
           <ChevronDown
@@ -87,7 +87,7 @@ export const RolePriorityCard = memo(function RolePriorityCard({
       {report.counterBudget && report.counterBudget.primaryTarget && (
         <div
           data-testid="r5-counter-budget-strip"
-          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 text-[11px] ${
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 text-[12px] ${
             report.counterBudget.holderSide === "opp"
               ? "border-amber-400/35 bg-amber-500/[0.09] text-amber-100"
               : "border-[#10B981]/35 bg-[#10B981]/[0.09] text-[#D1FAE5]"
@@ -95,7 +95,7 @@ export const RolePriorityCard = memo(function RolePriorityCard({
         >
           <div className="flex flex-wrap items-center gap-1.5 min-w-0">
             <span
-              className={`rounded px-1.5 py-px font-mono text-[9.5px] font-extrabold uppercase tracking-wide shrink-0 ${
+              className={`rounded px-1.5 py-px font-mono text-[12px] font-extrabold uppercase tracking-wide shrink-0 ${
                 report.counterBudget.holderSide === "opp"
                   ? "bg-amber-400/22 text-amber-200"
                   : "bg-[#10B981]/22 text-[#6EE7B7]"
@@ -107,7 +107,7 @@ export const RolePriorityCard = memo(function RolePriorityCard({
             <span className="text-[#CBD5E1]">{report.counterBudget.actionableNote}</span>
           </div>
           {report.counterBudget.sampleGames > 0 && (
-            <span className="font-mono text-[9.5px] text-[#94A3B8] tabular-nums shrink-0">
+            <span className="font-mono text-[12px] text-[#94A3B8] tabular-nums shrink-0">
               n={report.counterBudget.sampleGames} games
             </span>
           )}
@@ -135,10 +135,10 @@ export const RolePriorityCard = memo(function RolePriorityCard({
                   : "border-white/[0.09] bg-white/[0.03] text-[#CBD5E1] hover:bg-white/[0.08]"
               }`}
             >
-              <span className="font-mono text-[9.5px] font-bold text-[#94A3B8]">
+              <span className="font-mono text-[12px] font-bold text-[#94A3B8]">
                 #{idx + 1}
               </span>
-              <span className="font-mono text-[10px] font-bold uppercase text-[#7DD3FC]">
+              <span className="font-mono text-[12px] font-bold uppercase text-[#7DD3FC]">
                 {roleLabel(opt.role, locale)}
               </span>
               <ChampAvatar
@@ -149,7 +149,7 @@ export const RolePriorityCard = memo(function RolePriorityCard({
               />
               <span className="font-semibold text-white">{opt.champion}</span>
               <span
-                className={`rounded border px-1 py-px font-mono text-[9px] font-bold ${
+                className={`rounded border px-1 py-px font-mono text-[12px] font-bold ${
                   opt.isPinchUrgent
                     ? "border-amber-400/50 bg-amber-500/22 text-amber-200"
                     : verdictBadgeCls(opt.verdict)
@@ -184,13 +184,13 @@ export const RolePriorityCard = memo(function RolePriorityCard({
                 <button
                   type="button"
                   onClick={() => onLockChampion(activeOpt.champion)}
-                  className="tactical-btn shrink-0 rounded-md bg-white px-2 py-0.5 text-[10px] font-bold text-[#0E1014] hover:bg-[#E2E8F0] cursor-pointer"
+                  className="tactical-btn shrink-0 rounded-md bg-white px-2 py-0.5 text-[12px] font-bold text-[#0E1014] hover:bg-[#E2E8F0] cursor-pointer"
                 >
                   Pick
                 </button>
               )}
             </div>
-            <div className="flex flex-wrap items-center gap-1 font-mono text-[10px] text-[#94A3B8]">
+            <div className="flex flex-wrap items-center gap-1 font-mono text-[12px] text-[#94A3B8]">
               <span>
                 {activeOpt.playerName}{" "}
                 {activeOpt.playerGames > 0
@@ -210,22 +210,22 @@ export const RolePriorityCard = memo(function RolePriorityCard({
                 </>
               )}
               {activeOpt.isFlex && (
-                <span className="rounded bg-[#A78BFA]/20 px-1 text-[9px] font-bold text-[#DDD6FE]">
+                <span className="rounded bg-[#A78BFA]/20 px-1 text-[12px] font-bold text-[#DDD6FE]">
                   FLEX
                 </span>
               )}
               {activeOpt.isDeepPool && activeOpt.remainingComfort !== undefined && (
                 <span
                   title="Deep unburned comfort pool — safe to hold for later picks while protecting pinched lanes"
-                  className="rounded bg-[#10B981]/16 px-1 text-[9px] font-semibold text-[#6EE7B7]"
+                  className="rounded bg-[#10B981]/16 px-1 text-[12px] font-semibold text-[#6EE7B7]"
                 >
                   DEEP ({activeOpt.remainingComfort})
                 </span>
               )}
             </div>
-            <p className="text-[10.5px] leading-snug text-[#CBD5E1]">{activeOpt.whyNow}</p>
+            <p className="text-[12px] leading-snug text-[#CBD5E1]">{activeOpt.whyNow}</p>
             {activeOpt.warning && (
-              <div className="inline-flex items-center gap-1 text-[10px] text-amber-300">
+              <div className="inline-flex items-center gap-1 text-[12px] text-amber-300">
                 <ShieldAlert className="h-3 w-3 shrink-0" />
                 <span>{activeOpt.warning}</span>
               </div>
@@ -234,7 +234,7 @@ export const RolePriorityCard = memo(function RolePriorityCard({
 
           {/* Col 2: Predicted Counter / Response */}
           <div className="rounded-xl border border-white/[0.08] bg-black/30 px-2.5 py-2 space-y-1">
-            <div className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-[#FDA4AF]">
+            <div className="inline-flex items-center gap-1 text-[12px] font-bold uppercase tracking-wide text-[#FDA4AF]">
               <Swords className="h-3 w-3" />
               <span>
                 {isOurPerspective ? "Likely Opponent Reply" : "Our Best Immediate Counter"}
@@ -250,22 +250,22 @@ export const RolePriorityCard = memo(function RolePriorityCard({
                     className="!h-4 !w-4 shrink-0"
                   />
                   <span className="font-bold text-white">{activeOpt.enemyReply.champion}</span>
-                  <span className="font-mono text-[9.5px] uppercase text-[#94A3B8]">
+                  <span className="font-mono text-[12px] uppercase text-[#94A3B8]">
                     ({roleLabel(activeOpt.enemyReply.role, locale)} · {activeOpt.enemyReply.playerName})
                   </span>
                 </div>
-                <p className="text-[10.5px] leading-snug text-[#CBD5E1]">
+                <p className="text-[12px] leading-snug text-[#CBD5E1]">
                   {activeOpt.enemyReply.detail}
                 </p>
               </>
             ) : (
-              <p className="text-[10.5px] text-[#94A3B8]">
+              <p className="text-[12px] text-[#94A3B8]">
                 No open direct lane counter threat — clean lock.
               </p>
             )}
             {activeOpt.oppCounterSharePct !== null &&
               activeOpt.oppCounterSharePct !== undefined && (
-                <div className="font-mono text-[9.5px] text-[#94A3B8] pt-0.5 tabular-nums">
+                <div className="font-mono text-[12px] text-[#94A3B8] pt-0.5 tabular-nums">
                   {isOurPerspective ? "Opp" : "Our"} closing share on{" "}
                   {roleLabel(activeOpt.role, locale)}: {activeOpt.oppCounterSharePct}%
                   {activeOpt.oppAvgPickSlot !== null && activeOpt.oppAvgPickSlot !== undefined
@@ -277,7 +277,7 @@ export const RolePriorityCard = memo(function RolePriorityCard({
 
           {/* Col 3: Combo & Next-Turn Follow-Up */}
           <div className="rounded-xl border border-white/[0.08] bg-black/30 px-2.5 py-2 space-y-1">
-            <div className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-[#6EE7B7]">
+            <div className="inline-flex items-center gap-1 text-[12px] font-bold uppercase tracking-wide text-[#6EE7B7]">
               <Sparkles className="h-3 w-3" />
               <span>
                 {isOurPerspective ? "Unlocked Combo & Follow-Up" : "Combo It Unlocks For Them"}
@@ -286,7 +286,7 @@ export const RolePriorityCard = memo(function RolePriorityCard({
             {activeOpt.comboPlan ? (
               <div className="space-y-1">
                 {activeOpt.comboPartnerChamp && (
-                  <div className="flex items-center gap-1 text-[11px] font-semibold text-white">
+                  <div className="flex items-center gap-1 text-[12px] font-semibold text-white">
                     <span>{activeOpt.champion}</span>
                     <ArrowRight className="h-3 w-3 text-[#34D399]" />
                     <ChampAvatar
@@ -298,10 +298,10 @@ export const RolePriorityCard = memo(function RolePriorityCard({
                     <span className="text-[#6EE7B7]">{activeOpt.comboPartnerChamp}</span>
                   </div>
                 )}
-                <p className="text-[10.5px] leading-snug text-[#CBD5E1]">{activeOpt.comboPlan}</p>
+                <p className="text-[12px] leading-snug text-[#CBD5E1]">{activeOpt.comboPlan}</p>
               </div>
             ) : (
-              <p className="text-[10.5px] text-[#94A3B8]">
+              <p className="text-[12px] text-[#94A3B8]">
                 Standalone high-value lane anchor preserving draft balance.
               </p>
             )}

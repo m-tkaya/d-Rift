@@ -21,6 +21,7 @@ SeriesFormat,
 TeamDossier
 } from "../types";
 
+import type { DraftVerdict } from "./draft-verdict";
 import type { CompWinConditionRead,FiveAxisCompAudit,LaneMatchupRead } from "./scrim-optimizer";
 import { summarizeBo5GameComps,type RoFsMinimaxSolution } from "./series-planner";
 import {
@@ -407,7 +408,7 @@ export function generateAutoStageRules(params: {
       id: `auto-rofs-${oppTeam.team_id}`,
       teamId: oppTeam.team_id,
       ifCondition: "We hold 2026 First Selection after a loss",
-      thenAction: `${rofsMinimax.recommended.choiceLabel} → ${rofsMinimax.recommended.resultingCellLabel} (${(rofsMinimax.recommended.ourMinimaxProb * 100).toFixed(1)}% Minimax floor)`,
+      thenAction: `${rofsMinimax.recommended.choiceLabel} → ${rofsMinimax.recommended.resultingCellLabel} (${(rofsMinimax.recommended.ourMinimaxProb * 100).toFixed(1)}% worst-case Win%)`,
       createdAt: "GRID",
       auto: true,
     });
@@ -616,6 +617,7 @@ export function formatDraftReviewMarkdown(params: {
   laneMatchups: LaneMatchupRead[];
   winCondition: CompWinConditionRead;
   fiveAxis: FiveAxisCompAudit;
+  verdict: DraftVerdict;
   locale?: Locale;
 }): string {
   const {
@@ -631,6 +633,7 @@ export function formatDraftReviewMarkdown(params: {
     laneMatchups,
     winCondition,
     fiveAxis,
+    verdict,
     locale = "en",
   } = params;
   const ourSideStr = ourMapSide === "blue" ? "Blue" : "Red";
@@ -646,8 +649,12 @@ export function formatDraftReviewMarkdown(params: {
     `- **${ourTeam.team_name} Picks:** ${ourPicks.join(", ") || "—"} | **Bans:** ${ourBans.join(", ") || "—"}`,
     `- **${oppTeam.team_name} Picks:** ${oppPicks.join(", ") || "—"} | **Bans:** ${oppBans.join(", ") || "—"}`,
     "",
+    "### Coach Read",
+    `- **Win condition (${verdict.winCondition.archetype}):** ${verdict.winCondition.headline} — ${verdict.winCondition.plan}`,
+    `- **Biggest risk:** ${verdict.biggestRisk.text}`,
+    `- **First in-game job:** ${verdict.firstJob.call} (${verdict.firstJob.evidence})`,
+    "",
     "### 5-Axis Comp Audit",
-    `> **${fiveAxis.verdictHeadline}**`,
     ...fiveAxis.axes.map((a) => {
       const tag =
         a.winner === "ours"
@@ -658,16 +665,13 @@ export function formatDraftReviewMarkdown(params: {
       return `- **${a.label}:** ${a.ourScore.toFixed(1)} vs ${a.oppScore.toFixed(1)} (${tag})`;
     }),
     `- **Execution:** ${ourShort} (${fiveAxis.executionDifficulty.oursLabel}) vs ${oppShort} (${fiveAxis.executionDifficulty.oppLabel})`,
-    "",
-    "### Win Condition & Game Plan",
-    `- **${winCondition.ourIdentity.label}** (${winCondition.ourIdentity.spikeWindow}) vs **${winCondition.oppIdentity.label}** (${winCondition.oppIdentity.spikeWindow})`,
-    `- ${winCondition.headline} — ${winCondition.clashPlan}`,
+    `- **Comp styles:** ${winCondition.ourIdentity.label} (${winCondition.ourIdentity.spikeWindow}) vs ${winCondition.oppIdentity.label} (${winCondition.oppIdentity.spikeWindow})`,
   ];
 
-  if (fiveAxis.redFlags.length > 0) {
-    lines.push("", "### Structural Red Flags");
-    for (const rf of fiveAxis.redFlags) {
-      lines.push(`- ⚠️ ${rf.label}`);
+  if (verdict.otherWarnings.length > 0) {
+    lines.push("", "### Other Warnings");
+    for (const w of verdict.otherWarnings) {
+      lines.push(`- ${w.side === "our" ? ourShort : oppShort}: ${w.text}`);
     }
   }
 

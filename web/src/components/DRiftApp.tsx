@@ -3283,18 +3283,18 @@ export function DRiftApp({
                       handleOpenPatchIntel({ mode: "patch", patch: patchIntel.latest_patch })
                     }
                     title={`Browse all 28 LoL patches & tournaments (latest GRID match patch: ${patchIntel.latest_patch})`}
-                    className="tactical-btn inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11.5px] font-medium text-[#475569] hover:bg-[#E2E5EC]/60 hover:text-[#0F172A] cursor-pointer"
+                    className="tactical-btn inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] font-medium text-[#475569] hover:bg-[#E2E5EC]/60 hover:text-[#0F172A] cursor-pointer"
                   >
                     <TrendingUp className="h-3.5 w-3.5 text-[#1D4ED8]" />
                     <span>{t(locale, "prep_tab_patch")}</span>
-                    <span className="font-mono text-[10px] text-[#1D4ED8]">
+                    <span className="font-mono text-[12px] text-[#1D4ED8]">
                       {patchIntel.latest_patch}
                     </span>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleOpenFilmRoom({})}
-                    className="tactical-btn inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11.5px] font-medium text-[#475569] hover:bg-[#E2E5EC]/60 hover:text-[#0F172A] cursor-pointer"
+                    className="tactical-btn inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] font-medium text-[#475569] hover:bg-[#E2E5EC]/60 hover:text-[#0F172A] cursor-pointer"
                   >
                     <Film className="h-3.5 w-3.5 text-[#6D28D9]" />
                     <span>{t(locale, "prep_tab_film")}</span>
@@ -3360,7 +3360,6 @@ export function DRiftApp({
                 showcaseSeries={showcaseSeries}
                 patchIntel={patchIntel}
                 model={model}
-                top5Pct={top5Pct}
                 locale={locale}
               />
             )}
@@ -3633,7 +3632,7 @@ export function DRiftApp({
 
           {/* Clean Compliance Footer */}
           <footer className="border-t border-[#E2E5EC] bg-white py-6 mt-10">
-            <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-4 px-5 sm:px-8 lg:px-10 text-[11.5px] text-[#64748B]">
+            <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-4 px-5 sm:px-8 lg:px-10 text-[12px] text-[#64748B]">
               <div className="max-w-3xl space-y-1.5">
                 <p className="leading-relaxed">{t(locale, "legal_footer")}</p>
               </div>
@@ -3645,7 +3644,7 @@ export function DRiftApp({
                 >
                   <Keyboard className="h-3.5 w-3.5 text-[#1D4ED8]" />
                   <span>{t(locale, "shortcuts_btn")}</span>
-                  <kbd className="rounded bg-[#EEF0F4] border border-[#D8DCE6] px-1.5 py-0.5 font-mono text-[10px] text-[#334155]">
+                  <kbd className="rounded bg-[#EEF0F4] border border-[#D8DCE6] px-1.5 py-0.5 font-mono text-[12px] text-[#334155]">
                     ?
                   </kbd>
                 </button>

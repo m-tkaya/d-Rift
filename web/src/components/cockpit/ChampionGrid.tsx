@@ -35,8 +35,6 @@ interface ChampionGridProps {
   searchText: string;
   onSearchTextChange: (q: string) => void;
   searchInputRef?: React.RefObject<HTMLInputElement | null>;
-  comfortSlider: number;
-  onComfortSliderChange: (v: number) => void;
   filteredChampions: ChampionModelEntry[];
   unavailable: Set<string>;
   burnedGameByChamp: Map<string, number>;
@@ -51,7 +49,6 @@ interface ChampionGridProps {
   onOpenFearlessVault?: () => void;
   onLockChampion: (champ: string) => void;
   getHoverWinPreview?: (champ: string) => HoverWinPreview | null;
-  top5Pct?: string;
   model: DraftModelBundle;
   locale: Locale;
 }
@@ -67,8 +64,6 @@ export const ChampionGrid = memo(function ChampionGrid({
   searchText,
   onSearchTextChange,
   searchInputRef,
-  comfortSlider,
-  onComfortSliderChange,
   filteredChampions,
   unavailable,
   burnedGameByChamp,
@@ -83,7 +78,6 @@ export const ChampionGrid = memo(function ChampionGrid({
   onOpenFearlessVault,
   onLockChampion,
   getHoverWinPreview,
-  top5Pct = "57.92",
   model,
   locale,
 }: ChampionGridProps) {
@@ -166,7 +160,7 @@ export const ChampionGrid = memo(function ChampionGrid({
                 type="button"
                 aria-pressed={active}
                 onClick={() => onRoleFilterChange(rf)}
-                className={`tactical-btn rounded-md px-2.5 py-1 text-[11.5px] font-semibold cursor-pointer ${
+                className={`tactical-btn rounded-md px-2.5 py-1 text-[12px] font-semibold cursor-pointer ${
                   active
                     ? "bg-[#0E1014] text-white shadow-xs"
                     : "text-[#475569] hover:text-[#0F172A]"
@@ -227,7 +221,7 @@ export const ChampionGrid = memo(function ChampionGrid({
           ) : (
             <kbd
               aria-hidden="true"
-              className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded bg-[#EEF0F4] px-1.5 py-px font-mono text-[10px] font-semibold text-[#64748B]"
+              className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded bg-[#EEF0F4] px-1.5 py-px font-mono text-[12px] font-semibold text-[#64748B]"
             >
               /
             </kbd>
@@ -255,7 +249,7 @@ export const ChampionGrid = memo(function ChampionGrid({
                   type="button"
                   aria-pressed={active}
                   onClick={() => onGridSortModeChange(mode)}
-                  className={`tactical-btn rounded-md px-2 py-1 text-[10.5px] font-semibold cursor-pointer ${
+                  className={`tactical-btn rounded-md px-2 py-1 text-[12px] font-semibold cursor-pointer ${
                     active
                       ? "bg-[#0E1014] text-white shadow-xs"
                       : "text-[#475569] hover:text-[#0F172A]"
@@ -267,58 +261,6 @@ export const ChampionGrid = memo(function ChampionGrid({
             })}
           </div>
         )}
-
-        <div
-          className="flex items-center gap-1.5 text-[11px] text-[#475569]"
-          title={`0 = Pure Patch Meta, 50 = Balanced (${top5Pct}% verified Top-5), 100 = Proven Player Comfort. Tunes AI recommendations (and grid order in Smart mode).`}
-        >
-          <button
-            type="button"
-            onClick={() => onComfortSliderChange(10)}
-            className={`cursor-pointer transition-colors ${
-              comfortSlider < 35 ? "text-[#1D4ED8] font-bold" : "hover:text-[#0F172A]"
-            }`}
-          >
-            Meta
-          </button>
-          <input
-            id="meta-comfort-slider"
-            name="meta-comfort-slider"
-            type="range"
-            min={0}
-            max={100}
-            value={comfortSlider}
-            onChange={(e) => onComfortSliderChange(Number(e.target.value))}
-            aria-label={t(locale, "meta_comfort_slider")}
-            className="w-16 sm:w-20 accent-[#1D4ED8]"
-          />
-          <button
-            type="button"
-            onClick={() => onComfortSliderChange(90)}
-            className={`cursor-pointer transition-colors ${
-              comfortSlider > 65 ? "text-[#059669] font-bold" : "hover:text-[#0F172A]"
-            }`}
-          >
-            Comfort
-          </button>
-          <button
-            type="button"
-            onClick={() => onComfortSliderChange(50)}
-            className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums cursor-pointer ${
-              comfortSlider === 50
-                ? "bg-[#EEF0F4] text-[#0F172A]"
-                : comfortSlider < 50
-                  ? "bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]"
-                  : "bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0]"
-            }`}
-          >
-            {comfortSlider === 50
-              ? "50%"
-              : comfortSlider < 50
-                ? `M ${100 - comfortSlider}%`
-                : `C ${comfortSlider}%`}
-          </button>
-        </div>
       </div>
 
       {/* Smart Pro-Coach Filter Strip */}
@@ -351,7 +293,7 @@ export const ChampionGrid = memo(function ChampionGrid({
                 type="button"
                 aria-pressed={active}
                 onClick={() => onCoachFilterChange(id)}
-                className={`tactical-btn inline-flex items-center gap-1 rounded-lg border px-2.5 py-0.5 text-[11px] font-medium cursor-pointer ${
+                className={`tactical-btn inline-flex items-center gap-1 rounded-lg border px-2.5 py-0.5 text-[12px] font-medium cursor-pointer ${
                   active
                     ? activeCls
                     : "border-[#E2E5EC] bg-[#F8F9FB] text-[#475569] hover:border-[#CBD5E1] hover:text-[#0F172A]"
@@ -360,7 +302,7 @@ export const ChampionGrid = memo(function ChampionGrid({
                 {Icon && <Icon className="h-3 w-3 shrink-0" />}
                 <span>{label}</span>
                 {count !== undefined && (
-                  <span className="font-mono text-[9.5px] opacity-80 tabular-nums">
+                  <span className="font-mono text-[12px] tabular-nums">
                     ({count})
                   </span>
                 )}
@@ -373,7 +315,7 @@ export const ChampionGrid = memo(function ChampionGrid({
       {/* Compact Single-Line Status Dot Legend (explains every card corner indicator in both Light & Dark themes) */}
       <div
         data-testid="champion-grid-dot-legend"
-        className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-0.5 text-[10.5px] font-medium text-[#334155]"
+        className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-0.5 text-[12px] font-medium text-[#334155]"
       >
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="inline-flex items-center gap-1.5">
@@ -402,7 +344,7 @@ export const ChampionGrid = memo(function ChampionGrid({
             <span className="inline-flex items-center gap-1">
               <span
                 aria-hidden="true"
-                className="rounded bg-[#F59E0B] px-1 py-px font-mono text-[8.5px] font-bold leading-none text-[#0E1014]"
+                className="rounded bg-[#F59E0B] px-1 py-px font-mono text-[12px] font-bold leading-none text-[#0E1014]"
               >
                 G#
               </span>
@@ -410,7 +352,7 @@ export const ChampionGrid = memo(function ChampionGrid({
             </span>
           )}
         </div>
-        <span className="hidden sm:inline font-mono text-[10px] text-[#64748B] tabular-nums">
+        <span className="hidden sm:inline font-mono text-[12px] text-[#64748B] tabular-nums">
           {filteredChampions.length} shown
         </span>
       </div>
@@ -418,7 +360,7 @@ export const ChampionGrid = memo(function ChampionGrid({
       {activeVaultFilterLabel && (
         <div
           data-testid="active-vault-filter-banner"
-          className="flex items-center justify-between gap-2 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-2.5 py-1 text-[11px] font-semibold text-[#0369A1]"
+          className="flex items-center justify-between gap-2 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-2.5 py-1 text-[12px] font-semibold text-[#0369A1]"
         >
           <span>
             Vault Filter Active: <strong>{activeVaultFilterLabel}</strong> ({filteredChampions.length} open)
@@ -427,7 +369,7 @@ export const ChampionGrid = memo(function ChampionGrid({
             <button
               type="button"
               onClick={onClearVaultFilter}
-              className="inline-flex items-center gap-1 rounded-md border border-[#7DD3FC] bg-white px-2 py-0.5 font-mono text-[10px] font-bold text-[#0369A1] hover:bg-[#E0F2FE] cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-md border border-[#7DD3FC] bg-white px-2 py-0.5 font-mono text-[12px] font-bold text-[#0369A1] hover:bg-[#E0F2FE] cursor-pointer"
             >
               <X className="h-3 w-3" />
               <span>Clear</span>
@@ -448,7 +390,7 @@ export const ChampionGrid = memo(function ChampionGrid({
               onCoachFilterChange?.("all");
               onSearchTextChange("");
             }}
-            className="tactical-btn rounded-lg bg-[#0E1014] px-3 py-1 text-[11.5px] font-bold text-white hover:opacity-90 cursor-pointer"
+            className="tactical-btn rounded-lg bg-[#0E1014] px-3 py-1 text-[12px] font-bold text-white hover:opacity-90 cursor-pointer"
           >
             Reset Filters
           </button>
@@ -524,7 +466,7 @@ export const ChampionGrid = memo(function ChampionGrid({
                   />
                 )}
               </div>
-              <span className="w-full line-clamp-2 break-words text-center leading-tight text-[9.5px] tracking-[-0.015em] font-semibold text-[#334155] group-hover:text-[#0F172A]">
+              <span className="w-full line-clamp-2 break-words text-center leading-tight text-[12px] tracking-[-0.015em] font-semibold text-[#334155] group-hover:text-[#0F172A]">
                 {cm.name}
               </span>
             </button>
@@ -534,12 +476,12 @@ export const ChampionGrid = memo(function ChampionGrid({
       )}
 
       {/* Fixed-Height 1-Line Live Hover Intel Bar */}
-      <div className="min-h-[30px] flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E2E5EC] bg-[#F8F9FB] px-3 py-1.5 text-[11.5px] tabular-nums">
+      <div className="min-h-[30px] flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E2E5EC] bg-[#F8F9FB] px-3 py-1.5 text-[12px] tabular-nums">
         {hoveredIntel ? (
           <>
             <div className="flex flex-wrap items-center gap-2 min-w-0">
               <strong className="text-[#0F172A]">{hoveredIntel.cm.name}</strong>
-              <span className="rounded bg-[#EFF6FF] border border-[#BFDBFE] px-1.5 py-px font-mono text-[10px] font-semibold text-[#1D4ED8]">
+              <span className="rounded bg-[#EFF6FF] border border-[#BFDBFE] px-1.5 py-px font-mono text-[12px] font-semibold text-[#1D4ED8]">
                 {Math.round((hoveredIntel.cm.patch_presence ?? 0) * 100)}% patch presence
               </span>
               {hoveredIntel.bestStarter ? (
@@ -577,7 +519,7 @@ export const ChampionGrid = memo(function ChampionGrid({
               {hoveredIntel.winPreview && (
                 <span
                   data-testid="hover-win-delta"
-                  className={`inline-flex items-center gap-1 rounded px-1.5 py-px font-mono text-[10px] font-bold border ${
+                  className={`inline-flex items-center gap-1 rounded px-1.5 py-px font-mono text-[12px] font-bold border ${
                     hoveredIntel.winPreview.tone === "pos"
                       ? "bg-[#ECFDF5] border-[#A7F3D0] text-[#047857]"
                       : hoveredIntel.winPreview.tone === "neg"
@@ -587,12 +529,12 @@ export const ChampionGrid = memo(function ChampionGrid({
                 >
                   <span>{hoveredIntel.winPreview.label}</span>
                   {hoveredIntel.winPreview.tag && (
-                    <span className="opacity-85">· {hoveredIntel.winPreview.tag}</span>
+                    <span>· {hoveredIntel.winPreview.tag}</span>
                   )}
                 </span>
               )}
               {hoveredIntel.burnedG && (
-                <span className="rounded bg-[#FEF3C7] border border-[#FCD34D] px-1.5 py-px font-mono text-[10px] font-bold text-[#B45309]">
+                <span className="rounded bg-[#FEF3C7] border border-[#FCD34D] px-1.5 py-px font-mono text-[12px] font-bold text-[#B45309]">
                   Burned Game {hoveredIntel.burnedG}
                 </span>
               )}
@@ -600,7 +542,7 @@ export const ChampionGrid = memo(function ChampionGrid({
         ) : (
           <div className="flex w-full items-center justify-between gap-2 text-[#64748B]">
             <span className="truncate">{t(locale, "hover_intel_hint")}</span>
-            <span className="hidden sm:inline-flex shrink-0 items-center gap-1 font-mono text-[10px] text-[#64748B]">
+            <span className="hidden sm:inline-flex shrink-0 items-center gap-1 font-mono text-[12px] text-[#64748B]">
               <kbd className="rounded bg-white border border-[#D8DCE6] px-1 py-px">/</kbd>
               <span>Search</span>
             </span>
@@ -610,11 +552,11 @@ export const ChampionGrid = memo(function ChampionGrid({
 
       {/* Compact 1-line Hard Fearless Vault Status Strip (Replaces cramped 20-icon horizontal scrollbar; hidden in Bo1 & Game 1!) */}
       {seriesFormat !== "bo1" && vaultEconomy.uniqueBurned.length > 0 && (
-        <div className="border-t border-[#EEF0F4] pt-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <div className="border-t border-[#EEF0F4] pt-2 flex flex-wrap items-center justify-between gap-2 text-[12px]">
           <div className="flex flex-wrap items-center gap-1.5 min-w-0">
             <span
               title="Champions already played in prior games of this Hard Fearless series — locked out for both teams"
-              className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[#FFFBEB] border border-[#FDE68A] px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#B45309]"
+              className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[#FFFBEB] border border-[#FDE68A] px-2 py-0.5 font-mono text-[12px] font-bold text-[#B45309]"
             >
               <Lock className="h-3 w-3" />
               <span>
@@ -624,7 +566,7 @@ export const ChampionGrid = memo(function ChampionGrid({
             {vaultEconomy.classes.slice(0, 3).map((cls) => (
               <span
                 key={cls.key}
-                className={`hidden sm:inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
+                className={`hidden sm:inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[12px] font-semibold tabular-nums ${
                   cls.isLow
                     ? "border-[#FCD34D] bg-[#FFFBEB] text-[#B45309]"
                     : "border-[#E2E5EC] bg-[#F8F9FB] text-[#475569]"
@@ -641,7 +583,7 @@ export const ChampionGrid = memo(function ChampionGrid({
             <button
               type="button"
               onClick={onOpenFearlessVault}
-              className="font-mono text-[10.5px] font-bold text-[#0284C7] hover:underline cursor-pointer shrink-0"
+              className="font-mono text-[12px] font-bold text-[#0284C7] hover:underline cursor-pointer shrink-0"
             >
               Open Vault Matrix ↓
             </button>

@@ -59,6 +59,7 @@ import {
   computeDraftToMacroLinkages,
   shortTeamLabel,
   solve2026RoFsMinimax,
+  formatWinPct,
 } from "@/lib/pro-coach";
 import { hasPlayerData, isLowWrComfort } from "@/lib/player-data";
 import type { RosterSeason } from "@/lib/roster/season-roster";
@@ -500,13 +501,13 @@ export function ScoutingWorkspace({
                   <h1 className="font-broadcast text-[30px] sm:text-[48px] font-extrabold uppercase tracking-[-0.015em] text-white leading-[0.95] break-words">
                     {focusedTeam.team_name}
                   </h1>
-                  <span className="bento-glass rounded-full px-3 py-1 font-mono text-[11.5px] font-semibold text-white tabular-nums">
+                  <span className="bento-glass rounded-full px-3 py-1 font-mono text-[12px] font-semibold text-white tabular-nums">
                     Elo {Math.round(focusedTeam.elo)}
                   </span>
                   {focusedTeam.tier === "tier2" && (
                     <span
                       title="Tier-2 / Promotion teams compete primarily within Tier-2 / Promo brackets; compare Elo within league rather than directly against Tier-1 leagues."
-                      className="rounded-full border border-amber-400/45 bg-amber-500/20 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-amber-200"
+                      className="rounded-full border border-amber-400/45 bg-amber-500/20 px-2.5 py-1 font-mono text-[12px] font-semibold text-amber-200"
                     >
                       Tier-2 / Promo · Within-League Elo
                     </span>
@@ -654,7 +655,7 @@ export function ScoutingWorkspace({
         {/* Optional Pinned Team Coach Notes Drawer */}
         {(notesOpen || focusedTeamNotes.length > 0) && (
           <div className="rounded-xl border border-[#FBBF24]/25 bg-[#0B0B0F] px-3.5 py-2.5 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
               <span className="inline-flex items-center gap-1.5 font-semibold text-[#FDE68A]">
                 <StickyNote className="h-3.5 w-3.5" />
                 {focusedTeam.team_name} Coach Prep Notes ({focusedTeamNotes.length})
@@ -672,7 +673,7 @@ export function ScoutingWorkspace({
                 {focusedTeamNotes.map((n) => (
                   <div
                     key={n.id}
-                    className="inline-flex items-center gap-2 rounded-lg bg-white/[0.04] px-2.5 py-1 text-[11.5px] text-[#E4E4E7]"
+                    className="inline-flex items-center gap-2 rounded-lg bg-white/[0.04] px-2.5 py-1 text-[12px] text-[#E4E4E7]"
                   >
                     <span>{n.text}</span>
                     {onDeleteCoachNote && (
@@ -699,11 +700,11 @@ export function ScoutingWorkspace({
                   value={teamNoteText}
                   onChange={(e) => setTeamNoteText(e.target.value)}
                   placeholder={`Pin a coaching cue for ${focusedTeam.team_name} (surfaces in Live Draft & Stage Sheet)...`}
-                  className="min-w-0 w-full sm:w-auto sm:min-w-[220px] flex-1 rounded-lg border border-white/10 bg-[#0B101C]/90 px-2.5 py-1.5 text-[11.5px] text-white placeholder:text-[#71717A] focus:border-[#3B82F6] focus-visible:ring-2 focus-visible:ring-[#3B82F6]/40 focus:outline-none"
+                  className="min-w-0 w-full sm:w-auto sm:min-w-[220px] flex-1 rounded-lg border border-white/10 bg-[#0B101C]/90 px-2.5 py-1.5 text-[12px] text-white placeholder:text-[#71717A] focus:border-[#3B82F6] focus-visible:ring-2 focus-visible:ring-[#3B82F6]/40 focus:outline-none"
                 />
                 <button
                   type="submit"
-                  className="tactical-btn inline-flex items-center gap-1 rounded-lg bg-white px-3 py-1.5 text-[11.5px] font-semibold text-[#09090B] hover:bg-[#E4E4E7] cursor-pointer"
+                  className="tactical-btn inline-flex items-center gap-1 rounded-lg bg-white px-3 py-1.5 text-[12px] font-semibold text-[#09090B] hover:bg-[#E4E4E7] cursor-pointer"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>Pin</span>
@@ -716,7 +717,7 @@ export function ScoutingWorkspace({
         {/* 7-Scenario Sliding Filter Ribbon (Immediately flashes KPIs & refreshes active tab!) */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 min-w-0 max-w-full">
           {eraScope === "all_time" ? (
-            <div className="inline-flex flex-wrap items-center gap-2 rounded-xl bg-[var(--bg-hover)] px-3 py-1.5 border border-[var(--border-subtle)] text-[11.5px] text-[var(--ink-secondary)]">
+            <div className="inline-flex flex-wrap items-center gap-2 rounded-xl bg-[var(--bg-hover)] px-3 py-1.5 border border-[var(--border-subtle)] text-[12px] text-[var(--ink-secondary)]">
               <span className="font-semibold text-[var(--ink-primary)]">
                 All-Time Aggregate ({summ.games} games)
               </span>
@@ -761,7 +762,7 @@ export function ScoutingWorkspace({
                         title={disabledTitle}
                         aria-pressed={active}
                         onClick={() => setScenario(sk)}
-                        className={`relative rounded-lg px-2.5 py-1 text-[11.5px] font-medium transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                        className={`relative rounded-lg px-2.5 py-1 text-[12px] font-medium transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                           active
                             ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] font-bold shadow-[0_1px_3px_rgba(14,16,20,0.12)] border border-[var(--border-subtle)]"
                             : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
@@ -770,7 +771,7 @@ export function ScoutingWorkspace({
                         <span className="inline-flex items-center gap-1.5">
                           <span>{scenarioLabel(sk, locale)}</span>
                           <span
-                            className={`font-mono text-[10.5px] ${
+                            className={`font-mono text-[12px] ${
                               active
                                 ? "text-[var(--accent-blue)] font-semibold"
                                 : "text-[var(--ink-muted)]"
@@ -790,7 +791,7 @@ export function ScoutingWorkspace({
             <button
               type="button"
               onClick={() => setScenario("all")}
-              className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-[#38BDF8]/14 border border-[#38BDF8]/30 px-2.5 py-1 text-[11px] font-semibold text-[#7DD3FC] hover:bg-[#38BDF8]/22 cursor-pointer"
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-[#38BDF8]/14 border border-[#38BDF8]/30 px-2.5 py-1 text-[12px] font-semibold text-[#7DD3FC] hover:bg-[#38BDF8]/22 cursor-pointer"
             >
               <span>
                 Active Slice: {scenarioLabel(scenario, locale)} ({summ.games} {summ.games === 1 ? "game" : "games"}) · Reset
@@ -937,7 +938,7 @@ export function ScoutingWorkspace({
               <SectionHeading
                 title={`${t(locale, "how_to_win_heading")} · ${focusedTeam.team_name}`}
                 right={
-                  <span className="rounded border border-white/10 bg-white/[0.03] px-1.5 py-0.5 font-mono text-[9.5px] text-[#8E8E99]">
+                  <span className="rounded border border-white/10 bg-white/[0.03] px-1.5 py-0.5 font-mono text-[12px] text-[#8E8E99]">
                     {t(locale, "scope_all_games")}
                   </span>
                 }
@@ -981,13 +982,13 @@ export function ScoutingWorkspace({
                                   {card.champion}
                                 </span>
                                 {card.hot_streak && (
-                                  <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[9px] text-amber-300">
+                                  <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[12px] text-amber-300">
                                     <Flame className="h-2.5 w-2.5" />
                                     {t(locale, "hot_form")}
                                   </span>
                                 )}
                               </div>
-                              <div className="font-mono text-[10.5px] text-[#8E8E99]">
+                              <div className="font-mono text-[12px] text-[#8E8E99]">
                                 {card.player_name} · {roleLabel(card.role, locale)}
                               </div>
                             </div>
@@ -1008,7 +1009,7 @@ export function ScoutingWorkspace({
                           />
                         </div>
 
-                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white/[0.025] px-2.5 py-1.5 font-mono text-[11px] tabular-nums">
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white/[0.025] px-2.5 py-1.5 font-mono text-[12px] tabular-nums">
                           <span
                             title={`90% Wilson confidence interval: [${Math.round((card.wilson_90?.[0] ?? 0) * 100)}–${Math.round((card.wilson_90?.[1] ?? 1) * 100)}%]`}
                             className="cursor-help"
@@ -1030,14 +1031,14 @@ export function ScoutingWorkspace({
                         {/* When Burned / Banned Fallback */}
                         {card.when_burned_fallbacks && card.when_burned_fallbacks.length > 0 && (
                           <div className="space-y-1">
-                            <div className="font-mono text-[9.5px] uppercase tracking-wider text-[#8E8E99]">
+                            <div className="font-mono text-[12px] uppercase tracking-wider text-[#8E8E99]">
                               {t(locale, "when_burned_fallback")}:
                             </div>
                             <div className="flex flex-wrap gap-1.5">
                               {card.when_burned_fallbacks.map((fb) => (
                                 <span
                                   key={fb.champion}
-                                  className="inline-flex items-center gap-1 rounded-md border border-white/[0.08] bg-[#16161F] px-2 py-0.5 font-mono text-[10px] text-[#D4D4D8]"
+                                  className="inline-flex items-center gap-1 rounded-md border border-white/[0.08] bg-[#16161F] px-2 py-0.5 font-mono text-[12px] text-[#D4D4D8]"
                                 >
                                   <ChampAvatar
                                     name={fb.champion}
@@ -1058,7 +1059,7 @@ export function ScoutingWorkspace({
                     ) : (
                       <div className="space-y-2">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-[#FB7185]">
+                          <span className="inline-flex items-center gap-1.5 font-mono text-[12px] uppercase tracking-wider text-[#FB7185]">
                             <ShieldAlert className="h-3.5 w-3.5" />
                             Fearless Role Pinch
                           </span>
@@ -1087,7 +1088,7 @@ export function ScoutingWorkspace({
                             {card.key_champions.map((kc) => (
                               <span
                                 key={kc}
-                                className="inline-flex items-center gap-1 rounded border border-white/10 bg-white/[0.03] px-1.5 py-0.5 font-mono text-[10px] text-[#E4E4E7]"
+                                className="inline-flex items-center gap-1 rounded border border-white/10 bg-white/[0.03] px-1.5 py-0.5 font-mono text-[12px] text-[#E4E4E7]"
                               >
                                 <ChampAvatar
                                   name={kc}
@@ -1127,20 +1128,20 @@ export function ScoutingWorkspace({
                 <SectionHeading
                   title={`${t(locale, "h2h_history_heading")}: ${focusName} vs ${otherName}`}
                   right={
-                    <span className="rounded-md border border-[#38BDF8]/40 bg-[#38BDF8]/12 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#7DD3FC] tabular-nums">
+                    <span className="rounded-md border border-[#38BDF8]/40 bg-[#38BDF8]/12 px-2 py-0.5 font-mono text-[12px] font-semibold text-[#7DD3FC] tabular-nums">
                       {focusShort}: {seriesW}–{seriesL} Series ({gamesW}W–{gamesL}L)
                     </span>
                   }
                 />
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 font-mono text-[11px]">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 font-mono text-[12px]">
                   <div className="luxury-card rounded-lg p-3">
-                    <div className="text-[9.5px] uppercase text-[#38BDF8] mb-1">
+                    <div className="text-[12px] uppercase text-[#38BDF8] mb-1">
                       {ourTeam.team_name} Top Bans vs {oppTeam.team_name}
                     </div>
                     <div className="text-[#F6F5F1]">{h2hRecord.bans_by_us.join(" · ") || "—"}</div>
                   </div>
                   <div className="luxury-card rounded-lg p-3">
-                    <div className="text-[9.5px] uppercase text-[#7DD3FC] mb-1">
+                    <div className="text-[12px] uppercase text-[#7DD3FC] mb-1">
                       {oppTeam.team_name} Top Bans vs {ourTeam.team_name}
                     </div>
                     <div className="text-[#F6F5F1]">{h2hRecord.bans_by_opp.join(" · ") || "—"}</div>
@@ -1158,7 +1159,7 @@ export function ScoutingWorkspace({
                   right={
                     fShift.wr_delta !== null ? (
                       <span
-                        className={`rounded border px-2 py-0.5 font-mono text-[10.5px] font-semibold ${
+                        className={`rounded border px-2 py-0.5 font-mono text-[12px] font-semibold ${
                           fShift.wr_delta >= 0
                             ? "border-[#10B981]/35 bg-[#10B981]/12 text-[#34D399]"
                             : "border-[#E5485E]/35 bg-[#E5485E]/12 text-[#FB7185]"
@@ -1171,7 +1172,7 @@ export function ScoutingWorkspace({
                     ) : null
                   }
                 />
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono text-[11px] tabular-nums">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono text-[12px] tabular-nums">
                   <div className="luxury-card rounded-lg p-3 space-y-1.5">
                     <div className="flex items-center justify-between text-[#8E8E99]">
                       <span>Games 1–2 (Core Meta)</span>
@@ -1185,7 +1186,7 @@ export function ScoutingWorkspace({
                         GD@14m {fShift.g12_avg_gd14 !== null ? `${fShift.g12_avg_gd14 >= 0 ? "+" : ""}${fShift.g12_avg_gd14}g` : "—"}
                       </span>
                     </div>
-                    <div className="text-[10px] text-[#A1A1AA]">
+                    <div className="text-[12px] text-[#A1A1AA]">
                       {fShift.distinct_g12} champs ·{" "}
                       {fShift.g12_top_champs.slice(0, 4).map((c) => c.champion).join(", ")}
                     </div>
@@ -1203,7 +1204,7 @@ export function ScoutingWorkspace({
                         GD@14m {fShift.g35_avg_gd14 !== null ? `${fShift.g35_avg_gd14 >= 0 ? "+" : ""}${fShift.g35_avg_gd14}g` : "—"}
                       </span>
                     </div>
-                    <div className="text-[10px] text-[#A1A1AA]">
+                    <div className="text-[12px] text-[#A1A1AA]">
                       {fShift.distinct_g35} champs ·{" "}
                       {fShift.g35_top_champs.slice(0, 4).map((c) => c.champion).join(", ") || "—"}
                     </div>
@@ -1212,7 +1213,7 @@ export function ScoutingWorkspace({
                 {activeExplorer.game_number_splits &&
                   activeExplorer.game_number_splits.length > 0 && (
                     <div
-                      className={`grid grid-cols-1 gap-2 pt-1 font-mono text-[10.5px] tabular-nums ${
+                      className={`grid grid-cols-1 gap-2 pt-1 font-mono text-[12px] tabular-nums ${
                         activeExplorer.game_number_splits.length === 3
                           ? "sm:grid-cols-3"
                           : "sm:grid-cols-4"
@@ -1280,7 +1281,7 @@ export function ScoutingWorkspace({
                         </div>
                         <div
                           title={`q=${tl.q_value.toFixed(3)} · z=${tl.z_score >= 0 ? `+${tl.z_score}` : tl.z_score} · 90% Wilson CI [${Math.round(tl.wilson_90[0] * 100)}–${Math.round(tl.wilson_90[1] * 100)}%]`}
-                          className="font-mono text-[10.5px] text-[#8E8E99] tabular-nums cursor-help"
+                          className="font-mono text-[12px] text-[#8E8E99] tabular-nums cursor-help"
                         >
                           {Math.round(tl.rate * 100)}% vs {t(locale, "vs_league")}{" "}
                           {Math.round(tl.league_rate * 100)}% ·{" "}
@@ -1324,12 +1325,12 @@ export function ScoutingWorkspace({
                     {activeDnaSlice.sample_games < 15 && (
                       <span
                         title="Low sample size — interpret percentage bars cautiously."
-                        className="rounded-md border border-amber-400/40 bg-amber-500/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-300 tabular-nums"
+                        className="rounded-md border border-amber-400/40 bg-amber-500/12 px-2 py-0.5 font-mono text-[12px] font-semibold text-amber-300 tabular-nums"
                       >
                         Low sample · n={activeDnaSlice.sample_games} games
                       </span>
                     )}
-                    <span className="rounded-md border border-[#38BDF8]/30 bg-[#38BDF8]/10 px-2 py-0.5 font-mono text-[10px] text-[#7DD3FC]">
+                    <span className="rounded-md border border-[#38BDF8]/30 bg-[#38BDF8]/10 px-2 py-0.5 font-mono text-[12px] text-[#7DD3FC]">
                       {activeRegimeInfo.verified ? t(locale, "verified_regime") : t(locale, "stage_derived_regime")}
                     </span>
                   </div>
@@ -1344,7 +1345,7 @@ export function ScoutingWorkspace({
                       key={rg.regime_id}
                       type="button"
                       onClick={() => setSelectedRegimeId(rg.regime_id)}
-                      className={`tactical-btn rounded-md border px-2.5 py-1 font-mono text-[10px] cursor-pointer ${
+                      className={`tactical-btn rounded-md border px-2.5 py-1 font-mono text-[12px] cursor-pointer ${
                         activeRegimeInfo.regime_id === rg.regime_id
                           ? "border-[#38BDF8]/55 bg-[#38BDF8]/14 text-[#7DD3FC]"
                           : "border-white/[0.08] bg-white/[0.035] text-[#8E8E99] hover:text-white"
@@ -1359,7 +1360,7 @@ export function ScoutingWorkspace({
               <div className="luxury-card rounded-lg px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="text-[13.5px] font-semibold text-[#F6F5F1]">{activeRegimeInfo.head_coach}</div>
-                  <div className="font-mono text-[10.5px] text-[#8E8E99]">
+                  <div className="font-mono text-[12px] text-[#8E8E99]">
                     {activeRegimeInfo.era_label} · {activeRegimeInfo.wins}W–{activeRegimeInfo.games - activeRegimeInfo.wins}L ({Math.round((activeRegimeInfo.wins / Math.max(1, activeRegimeInfo.games)) * 100)}%) · n={activeRegimeInfo.games} games
                   </div>
                 </div>
@@ -1373,13 +1374,13 @@ export function ScoutingWorkspace({
                         coachName: activeRegimeInfo.head_coach,
                       })
                     }
-                    className="tactical-btn inline-flex items-center gap-1 rounded-md border border-[#38BDF8]/40 bg-[#38BDF8]/12 px-2 py-1 font-mono text-[10px] font-semibold text-[#7DD3FC] hover:bg-[#38BDF8]/22 cursor-pointer"
+                    className="tactical-btn inline-flex items-center gap-1 rounded-md border border-[#38BDF8]/40 bg-[#38BDF8]/12 px-2 py-1 font-mono text-[12px] font-semibold text-[#7DD3FC] hover:bg-[#38BDF8]/22 cursor-pointer"
                   >
                     <Film className="h-3 w-3" />
                     {t(locale, "film_inspect_coach_btn")}
                   </button>
                   {compareMode && (
-                    <span className="font-mono text-[10px] text-[#7DD3FC]">
+                    <span className="font-mono text-[12px] text-[#7DD3FC]">
                       Blue = {ourTeam.team_name}
                     </span>
                   )}
@@ -1514,11 +1515,11 @@ export function ScoutingWorkspace({
                       <div className="min-w-0">
                         <div className="truncate text-[13px] font-medium text-[#F6F5F1] group-hover:text-[#7DD3FC] transition-colors">
                           {p.champion}{" "}
-                          <span className="font-mono text-[10.5px] text-[#8E8E99]">
+                          <span className="font-mono text-[12px] text-[#8E8E99]">
                             · {p.player_name} ({roleLabel(p.role, locale)})
                           </span>
                         </div>
-                        <div className="font-mono text-[10px] text-[#34D399]">
+                        <div className="font-mono text-[12px] text-[#34D399]">
                           +{Math.round(p.excess_ban_rate * 100)}% {t(locale, "excess_vs_meta")} ·{" "}
                           {Math.round(p.player_wr * 100)}% WR ({p.player_games} {p.player_games === 1 ? "game" : "games"})
                         </div>
@@ -1578,11 +1579,11 @@ export function ScoutingWorkspace({
                       const cell = activeExplorer.side_order_matrix[k];
                       return (
                         <div key={k} className="luxury-card rounded-lg p-3">
-                          <div className="text-[10px] uppercase text-[#8E8E99]">{lbl}</div>
+                          <div className="text-[12px] uppercase text-[#8E8E99]">{lbl}</div>
                           <div className={`mt-0.5 text-[18px] font-semibold ${cls}`}>
                             {cell.games > 0 ? `${Math.round(cell.wr * 100)}%` : "—"}
                           </div>
-                          <div className="text-[10px] text-[#94A3B8]">
+                          <div className="text-[12px] text-[#94A3B8]">
                             {cell.wins}W–{cell.games - cell.wins}L (n={cell.games})
                           </div>
                         </div>
@@ -1594,17 +1595,17 @@ export function ScoutingWorkspace({
 
               {compareMode && resolveMatchupEra(ourTeam, oppTeam).hasFirstSelection2026 && (
                 <div className="rounded-xl border border-[#38BDF8]/25 bg-[#38BDF8]/[0.06] p-3 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2 text-[10.5px] font-mono uppercase tracking-wider text-[#7DD3FC]">
+                  <div className="flex items-center justify-between gap-2 text-[12px] font-mono uppercase tracking-wider text-[#7DD3FC]">
                     <span>{t(locale, "rofs_minimax_title")}</span>
                     <span className="font-bold text-white">
-                      {(rofsMinimax.recommended.ourMinimaxProb * 100).toFixed(1)}%{" "}
+                      {formatWinPct(rofsMinimax.recommended.ourMinimaxProb).our}{" "}
                       {t(locale, "rofs_minimax_floor")}
                     </span>
                   </div>
                   <div className="text-[12.5px] font-semibold text-white">
                     {rofsMinimax.summaryHeadline}
                   </div>
-                  <p className="text-[11px] leading-relaxed text-[#CBD5E1]">
+                  <p className="text-[12px] leading-relaxed text-[#CBD5E1]">
                     {rofsMinimax.recommended.oppCounterLabel} · {rofsMinimax.recommended.resultingCellLabel}
                   </p>
                 </div>
@@ -1612,7 +1613,7 @@ export function ScoutingWorkspace({
 
               {(activeExplorer.event_record?.length ?? 0) > 0 && (
                 <div data-testid="event-record" className="pt-2 border-t border-white/[0.06]">
-                  <div className="mb-2 font-mono text-[10.5px] uppercase tracking-wider text-[#8E8E99]">
+                  <div className="mb-2 font-mono text-[12px] uppercase tracking-wider text-[#8E8E99]">
                     {t(locale, "event_record_heading")}
                   </div>
                   <div className="space-y-1.5">
@@ -1622,7 +1623,7 @@ export function ScoutingWorkspace({
                         className="flex items-center justify-between gap-2 rounded-lg bg-white/[0.02] px-3 py-1.5 text-[12px]"
                       >
                         <span className="min-w-0 truncate text-[#F6F5F1]">{ev.event}</span>
-                        <span className="shrink-0 font-mono text-[11px] tabular-nums text-[#F6F5F1]">
+                        <span className="shrink-0 font-mono text-[12px] tabular-nums text-[#F6F5F1]">
                           <strong>
                             {ev.series_wins}–{ev.series_losses}
                           </strong>{" "}
@@ -1654,7 +1655,7 @@ export function ScoutingWorkspace({
                 subtitle={`1.0 = blind-picked earliest in draft · 5.0 = saved for last-pick counter · ${scenarioLabel(scenario, locale)} (n=${flow.draft_20_n})`}
                 right={
                   compareMode && ourScenSlice?.draft_flow.role_avg_pick_slot ? (
-                    <span className="font-mono text-[10.5px] text-[#60A5FA]">
+                    <span className="font-mono text-[12px] text-[#60A5FA]">
                       ● {ourTeam.team_name} vs ● {focusedTeam.team_name}
                     </span>
                   ) : undefined
@@ -1685,11 +1686,11 @@ export function ScoutingWorkspace({
                     return (
                       <div key={r} className="rounded-xl bg-white/[0.03] p-3.5 space-y-2.5">
                         <div className="flex items-center justify-between">
-                          <span className="font-mono text-[11px] font-bold text-white">
+                          <span className="font-mono text-[12px] font-bold text-white">
                             {roleLabel(r, locale)}
                           </span>
                           <span
-                            className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium ${
+                            className={`rounded-md px-1.5 py-0.5 text-[12px] font-medium ${
                               avgSlot !== null && avgSlot <= 2.55
                                 ? "bg-[#3B82F6]/18 text-[#93C5FD]"
                                 : avgSlot !== null && avgSlot >= 3.45
@@ -1705,7 +1706,7 @@ export function ScoutingWorkspace({
                             {avgSlot !== null ? avgSlot.toFixed(2) : "—"}
                           </span>
                           {ourSlot !== null && (
-                            <span className="text-[11px] text-[#60A5FA]">
+                            <span className="text-[12px] text-[#60A5FA]">
                               {ourShort} {ourSlot.toFixed(2)}
                             </span>
                           )}
@@ -1727,7 +1728,7 @@ export function ScoutingWorkspace({
                               />
                             )}
                           </div>
-                          <div className="flex justify-between font-mono text-[9px] text-[#71717A]">
+                          <div className="flex justify-between font-mono text-[12px] text-[#71717A]">
                             <span><Term id="p1" locale={locale}>P1</Term></span>
                             <span><Term id="blind_counter" locale={locale}>Blind / Counter</Term></span>
                             <span><Term id="p2" locale={locale}>P5</Term></span>
@@ -1779,7 +1780,7 @@ export function ScoutingWorkspace({
                         eraScope === "all_time" ? " (Active Era split)" : ""
                       }`}
                       right={
-                        <span className="font-mono text-[10.5px] text-[#8E8E99] tabular-nums">
+                        <span className="font-mono text-[12px] text-[#8E8E99] tabular-nums">
                           Blue n={blueN} · Red n={redN}
                         </span>
                       }
@@ -1787,7 +1788,7 @@ export function ScoutingWorkspace({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       {/* Blue Side B1-B3 */}
                       <div className="space-y-2">
-                        <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-[#38BDF8]">
+                        <div className="flex items-center justify-between font-mono text-[12px] uppercase tracking-wider text-[#38BDF8]">
                           <span>Blue Side B1–B3</span>
                           <span className="text-[#8E8E99]">n={blueN} games</span>
                         </div>
@@ -1818,12 +1819,12 @@ export function ScoutingWorkspace({
                                     {b.champion}
                                   </span>
                                   {sideOnly && (
-                                    <span className="shrink-0 rounded bg-[#38BDF8]/15 px-1.5 py-px font-mono text-[9px] font-semibold text-[#7DD3FC]">
+                                    <span className="shrink-0 rounded bg-[#38BDF8]/15 px-1.5 py-px font-mono text-[12px] font-semibold text-[#7DD3FC]">
                                       Blue
                                     </span>
                                   )}
                                 </div>
-                                <span className="shrink-0 font-mono text-[11px] font-semibold text-[#7DD3FC] tabular-nums">
+                                <span className="shrink-0 font-mono text-[12px] font-semibold text-[#7DD3FC] tabular-nums">
                                   {Math.round(b.rate * 100)}%{" "}
                                   <span className="text-[#8E8E99] font-normal">({b.count})</span>
                                 </span>
@@ -1832,7 +1833,7 @@ export function ScoutingWorkspace({
                           })}
                         </div>
                         {blueBansAgainst.length > 0 && (
-                          <div className="pt-1 text-[10.5px] font-mono text-[#8E8E99] truncate">
+                          <div className="pt-1 text-[12px] font-mono text-[#8E8E99] truncate">
                             Opp bans vs Blue:{" "}
                             <span className="text-[#D4D4D8]">
                               {blueBansAgainst
@@ -1846,7 +1847,7 @@ export function ScoutingWorkspace({
 
                       {/* Red Side B1-B3 */}
                       <div className="space-y-2">
-                        <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-[#FB7185]">
+                        <div className="flex items-center justify-between font-mono text-[12px] uppercase tracking-wider text-[#FB7185]">
                           <span>Red Side B1–B3</span>
                           <span className="text-[#8E8E99]">n={redN} games</span>
                         </div>
@@ -1877,12 +1878,12 @@ export function ScoutingWorkspace({
                                     {b.champion}
                                   </span>
                                   {sideOnly && (
-                                    <span className="shrink-0 rounded bg-[#F43F5E]/15 px-1.5 py-px font-mono text-[9px] font-semibold text-[#FDA4AF]">
+                                    <span className="shrink-0 rounded bg-[#F43F5E]/15 px-1.5 py-px font-mono text-[12px] font-semibold text-[#FDA4AF]">
                                       Red
                                     </span>
                                   )}
                                 </div>
-                                <span className="shrink-0 font-mono text-[11px] font-semibold text-[#FDA4AF] tabular-nums">
+                                <span className="shrink-0 font-mono text-[12px] font-semibold text-[#FDA4AF] tabular-nums">
                                   {Math.round(b.rate * 100)}%{" "}
                                   <span className="text-[#8E8E99] font-normal">({b.count})</span>
                                 </span>
@@ -1891,7 +1892,7 @@ export function ScoutingWorkspace({
                           })}
                         </div>
                         {redBansAgainst.length > 0 && (
-                          <div className="pt-1 text-[10.5px] font-mono text-[#8E8E99] truncate">
+                          <div className="pt-1 text-[12px] font-mono text-[#8E8E99] truncate">
                             Opp bans vs Red:{" "}
                             <span className="text-[#D4D4D8]">
                               {redBansAgainst
@@ -1915,7 +1916,7 @@ export function ScoutingWorkspace({
                         .map((x) => `${roleLabel(x.role, locale)} ${x.pct}%`)
                         .join(" · ")}`}
                     />
-                    <div className="flex flex-wrap items-center gap-3 font-mono text-[10px] text-[#8E8E99]">
+                    <div className="flex flex-wrap items-center gap-3 font-mono text-[12px] text-[#8E8E99]">
                       <span className="inline-flex items-center gap-1.5">
                         <span className="h-2 w-2 rounded-full bg-[#3B82F6]" />
                         Phase-1 Early Blind
@@ -1950,16 +1951,16 @@ export function ScoutingWorkspace({
                               : 0;
                           return (
                             <div key={`r5-role-${r}`} className="space-y-1">
-                              <div className="flex items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
+                              <div className="flex items-center justify-between gap-2 font-mono text-[12px] tabular-nums">
                                 <span className="inline-flex items-center gap-1.5 font-semibold text-[#F6F5F1]">
                                   <span>{roleLabel(r, locale)}</span>
                                   {isTopCounter && (
-                                    <span className="rounded bg-[#10B981]/16 px-1.5 py-px text-[9px] font-bold text-[#34D399]">
+                                    <span className="rounded bg-[#10B981]/16 px-1.5 py-px text-[12px] font-bold text-[#34D399]">
                                       #1 P5
                                     </span>
                                   )}
                                 </span>
-                                <span className="text-[10.5px]">
+                                <span className="text-[12px]">
                                   <span className="text-[#7DD3FC]">Blind {blindPct}%</span>
                                   <span className="mx-1.5 text-[#52525B]">·</span>
                                   <span className="text-[#34D399] font-semibold">
@@ -2001,7 +2002,7 @@ export function ScoutingWorkspace({
             />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <div className="mb-2 font-mono text-[10px] uppercase tracking-wider text-[#FB7185]">
+                <div className="mb-2 font-mono text-[12px] uppercase tracking-wider text-[#FB7185]">
                   {t(locale, "bans_by_team")}
                 </div>
                 <div className="space-y-1.5">
@@ -2028,7 +2029,7 @@ export function ScoutingWorkspace({
                 </div>
               </div>
               <div>
-                <div className="mb-2 font-mono text-[10px] uppercase tracking-wider text-[#7DD3FC]">
+                <div className="mb-2 font-mono text-[12px] uppercase tracking-wider text-[#7DD3FC]">
                   {t(locale, "bans_against_team")}
                 </div>
                 <div className="space-y-1.5">
@@ -2042,7 +2043,7 @@ export function ScoutingWorkspace({
                         <div className="min-w-0">
                           <div className="truncate text-[12.5px] text-[#F6F5F1]">{b.champion}</div>
                           {b.target_player && (
-                            <div className="font-mono text-[9.5px] text-[#8E8E99]">{b.target_player}</div>
+                            <div className="font-mono text-[12px] text-[#8E8E99]">{b.target_player}</div>
                           )}
                         </div>
                       </div>
@@ -2066,7 +2067,7 @@ export function ScoutingWorkspace({
           <div className="bento-card rounded-[26px] p-5 space-y-4">
             <SectionHeading title={t(locale, "phase1_picks_heading")} />
             {/* Role Share Ribbon */}
-            <div className="grid grid-cols-5 gap-1.5 font-mono text-[10px]">
+            <div className="grid grid-cols-5 gap-1.5 font-mono text-[12px]">
               {ROLES.map((r) => (
                 <div key={r} className="luxury-card rounded-md px-2 py-1.5 text-center">
                   <div className="text-[#8E8E99]">{roleLabel(r, locale)}</div>
@@ -2078,7 +2079,7 @@ export function ScoutingWorkspace({
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <div className="mb-2 font-mono text-[10px] uppercase tracking-wider text-[#38BDF8]">
+                <div className="mb-2 font-mono text-[12px] uppercase tracking-wider text-[#38BDF8]">
                   {t(locale, "opening_turn")}
                 </div>
                 <div className="space-y-1.5">
@@ -2091,7 +2092,7 @@ export function ScoutingWorkspace({
                         <ChampAvatar name={p.champion} ddKey={model.champions[p.champion]?.dd_key} size="xs" />
                         <div className="min-w-0">
                           <div className="truncate text-[12.5px] text-[#F6F5F1]">{p.champion}</div>
-                          <div className="font-mono text-[9.5px] text-[#8E8E99]">
+                          <div className="font-mono text-[12px] text-[#8E8E99]">
                             {p.player} · {p.slot_label}
                           </div>
                         </div>
@@ -2110,7 +2111,7 @@ export function ScoutingWorkspace({
                 </div>
               </div>
               <div>
-                <div className="mb-2 font-mono text-[10px] uppercase tracking-wider text-[#A1A1AA]">
+                <div className="mb-2 font-mono text-[12px] uppercase tracking-wider text-[#A1A1AA]">
                   {t(locale, "followup_turn")}
                 </div>
                 <div className="space-y-1.5">
@@ -2123,7 +2124,7 @@ export function ScoutingWorkspace({
                         <ChampAvatar name={p.champion} ddKey={model.champions[p.champion]?.dd_key} size="xs" />
                         <div className="min-w-0">
                           <div className="truncate text-[12.5px] text-[#F6F5F1]">{p.champion}</div>
-                          <div className="font-mono text-[9.5px] text-[#8E8E99]">
+                          <div className="font-mono text-[12px] text-[#8E8E99]">
                             {p.player} · {p.slot_label}
                           </div>
                         </div>
@@ -2149,7 +2150,7 @@ export function ScoutingWorkspace({
             <SectionHeading title={t(locale, "phase2_bans_heading")} />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <div className="mb-2 font-mono text-[10px] uppercase tracking-wider text-[#FB7185]">
+                <div className="mb-2 font-mono text-[12px] uppercase tracking-wider text-[#FB7185]">
                   {t(locale, "bans_by_team")}
                 </div>
                 <div className="space-y-1.5">
@@ -2176,7 +2177,7 @@ export function ScoutingWorkspace({
                 </div>
               </div>
               <div>
-                <div className="mb-2 font-mono text-[10px] uppercase tracking-wider text-[#7DD3FC]">
+                <div className="mb-2 font-mono text-[12px] uppercase tracking-wider text-[#7DD3FC]">
                   {t(locale, "bans_against_team")}
                 </div>
                 <div className="space-y-1.5">
@@ -2208,7 +2209,7 @@ export function ScoutingWorkspace({
           {/* Phase 2 Closing & SP5 Counter */}
           <div className="bento-card rounded-[26px] p-5 space-y-4">
             <SectionHeading title={t(locale, "phase2_picks_heading")} />
-            <div className="grid grid-cols-5 gap-1.5 font-mono text-[10px]">
+            <div className="grid grid-cols-5 gap-1.5 font-mono text-[12px]">
               {ROLES.map((r) => (
                 <div key={r} className="luxury-card rounded-md px-2 py-1.5 text-center">
                   <div className="text-[#8E8E99]">{roleLabel(r, locale)}</div>
@@ -2229,12 +2230,12 @@ export function ScoutingWorkspace({
                     <div className="min-w-0">
                       <div className="truncate text-[13px] font-medium text-[#F6F5F1]">
                         {p.champion}{" "}
-                        <span className="font-mono text-[10.5px] text-[#8E8E99]">
+                        <span className="font-mono text-[12px] text-[#8E8E99]">
                           · {p.player} ({roleLabel(p.role, locale)})
                         </span>
                       </div>
                       {(p.sp5_count ?? 0) > 0 && (
-                        <div className="font-mono text-[10px] text-[#7DD3FC]">
+                        <div className="font-mono text-[12px] text-[#7DD3FC]">
                           SP5 Final Counter: {p.sp5_count}×
                         </div>
                       )}
@@ -2275,25 +2276,25 @@ export function ScoutingWorkspace({
                   <div key={r} className="luxury-card rounded-xl p-3.5 flex flex-col gap-3">
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <div className="font-mono text-[10px] uppercase tracking-wider text-[#38BDF8]">
+                        <div className="font-mono text-[12px] uppercase tracking-wider text-[#38BDF8]">
                           {roleLabel(r, locale)}
                         </div>
                         <div className="font-display text-[20px] font-semibold text-[#F6F5F1] leading-tight">
                           {pl.player_name}
                         </div>
-                        <div className="font-mono text-[10.5px] text-[#8E8E99] tabular-nums">
+                        <div className="font-mono text-[12px] text-[#8E8E99] tabular-nums">
                           {pl.games > 0
                             ? `${pl.wins}–${pl.games - pl.wins} (${Math.round(pl.win_rate * 100)}%)`
                             : "No GRID games in this role"}
                         </div>
                       </div>
-                      <span className="rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[9.5px] text-[#A1A1AA]">
+                      <span className="rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[12px] text-[#A1A1AA]">
                         {hasPlayerData(pl) ? `${pl.comfort_count_ge3} comf` : "no data"}
                       </span>
                     </div>
 
                     {/* Player Telemetry Micro-Strip */}
-                    <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-white/[0.025] px-2.5 py-1.5 font-mono text-[10px] tabular-nums">
+                    <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-white/[0.025] px-2.5 py-1.5 font-mono text-[12px] tabular-nums">
                       <div>
                         <span className="text-[#71717A]">GD@14m </span>
                         <span
@@ -2338,7 +2339,7 @@ export function ScoutingWorkspace({
                             key={cand.player_id}
                             type="button"
                             onClick={() => onSwapSub(focusedSide, r, cand)}
-                            className={`tactical-btn rounded px-2 py-0.5 font-mono text-[9.5px] cursor-pointer ${
+                            className={`tactical-btn rounded px-2 py-0.5 font-mono text-[12px] cursor-pointer ${
                               pl.player_id === cand.player_id
                                 ? "bg-[#38BDF8]/20 text-[#7DD3FC] border border-[#38BDF8]/45"
                                 : "bg-white/[0.03] text-[#8E8E99] border border-white/10 hover:text-white"
@@ -2375,10 +2376,10 @@ export function ScoutingWorkspace({
                               ddKey={model.champions[pe.champion]?.dd_key}
                               size="xs"
                             />
-                            <span className="truncate text-[11.5px] text-[#E4E4E7]">{pe.champion}</span>
+                            <span className="truncate text-[12px] text-[#E4E4E7]">{pe.champion}</span>
                             {pe.hot_streak && <Flame className="h-3 w-3 shrink-0 text-amber-300" />}
                           </div>
-                          <span className="shrink-0 font-mono text-[10px] text-[#A1A1AA] tabular-nums">
+                          <span className="shrink-0 font-mono text-[12px] text-[#A1A1AA] tabular-nums">
                             {pe.games} {pe.games === 1 ? "game" : "games"} ·{" "}
                             <strong className={pe.raw_wr >= 0.55 ? "text-[#34D399]" : "text-[#D4D4D8]"}>
                               {Math.round(pe.raw_wr * 100)}%
@@ -2398,7 +2399,7 @@ export function ScoutingWorkspace({
                 <button
                   type="button"
                   onClick={() => setShowFormerRoster((v) => !v)}
-                  className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[#8E8E99] hover:text-[#F6F5F1] cursor-pointer"
+                  className="inline-flex items-center gap-1.5 font-mono text-[12px] text-[#8E8E99] hover:text-[#F6F5F1] cursor-pointer"
                 >
                   {showFormerRoster ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
                   {t(locale, "former_roster_heading")} ({focusedTeam.former_players.length})
@@ -2408,15 +2409,15 @@ export function ScoutingWorkspace({
                     {focusedTeam.former_players.map((fp) => (
                       <div
                         key={`${fp.player_id}-${fp.role}`}
-                        className="rounded-lg border border-white/[0.05] bg-white/[0.015] px-3 py-2 text-[12px] opacity-80"
+                        className="rounded-lg border border-white/[0.05] bg-white/[0.015] px-3 py-2 text-[12px]"
                       >
                         <div className="flex items-center justify-between">
                           <span className="font-medium text-[#D4D4D8]">{fp.player_name}</span>
-                          <span className="font-mono text-[9.5px] text-[#71717A]">
+                          <span className="font-mono text-[12px] text-[#71717A]">
                             {roleLabel(fp.role, locale)} · {fp.last_seen}
                           </span>
                         </div>
-                        <div className="mt-1 font-mono text-[10px] text-[#8E8E99]">
+                        <div className="mt-1 font-mono text-[12px] text-[#8E8E99]">
                           {fp.wins}–{fp.games - fp.wins} ·{" "}
                           {fp.pool
                             .slice(0, 3)
@@ -2447,7 +2448,7 @@ export function ScoutingWorkspace({
                         <ChampAvatar name={fx.champion} ddKey={model.champions[fx.champion]?.dd_key} size="sm" />
                         <div className="min-w-0">
                           <div className="truncate text-[13px] font-medium text-[#F6F5F1]">{fx.champion}</div>
-                          <div className="font-mono text-[10px] text-[#8E8E99]">
+                          <div className="font-mono text-[12px] text-[#8E8E99]">
                             {Object.entries(fx.role_counts)
                               .map(([rl, cnt]) => `${roleLabel(rl, locale)} ${cnt}`)
                               .join(" / ")}
@@ -2455,7 +2456,7 @@ export function ScoutingWorkspace({
                         </div>
                       </div>
                       <span
-                        className={`shrink-0 rounded border px-2 py-0.5 font-mono text-[9.5px] uppercase ${
+                        className={`shrink-0 rounded border px-2 py-0.5 font-mono text-[12px] uppercase ${
                           isFake
                             ? "border-[#E5485E]/35 bg-[#E5485E]/10 text-[#FDA4AF]"
                             : "border-[#10B981]/35 bg-[#10B981]/10 text-[#6EE7B7]"
@@ -2478,8 +2479,8 @@ export function ScoutingWorkspace({
                 title={`Champion Pick & GD@14m Table (${scenarioLabel(scenario, locale)})`}
               />
               <div className="overflow-x-auto max-w-full">
-                <table className="w-full text-left font-mono text-[11.5px] tabular-nums">
-                  <thead className="border-b border-white/10 text-[10px] uppercase text-[#8E8E99]">
+                <table className="w-full text-left font-mono text-[12px] tabular-nums">
+                  <thead className="border-b border-white/10 text-[12px] uppercase text-[#8E8E99]">
                     <tr>
                       <th className="py-2 pr-2">Champion</th>
                       <th className="py-2 px-2">Player</th>
@@ -2571,8 +2572,8 @@ export function ScoutingWorkspace({
                   <ResponsiveContainer width="100%" height={220}>
                     <BarChart data={archetypeChartData} layout="vertical" margin={{ left: 8, right: 86, top: 4, bottom: 4 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" horizontal={false} />
-                      <XAxis type="number" domain={[0, 100]} tick={{ fill: "#8E8E99", fontSize: 10.5 }} tickFormatter={(v) => `${v}%`} />
-                      <YAxis type="category" dataKey="name" width={115} tick={{ fill: "#E4E4E7", fontSize: 11 }} />
+                      <XAxis type="number" domain={[0, 100]} tick={{ fill: "#8E8E99", fontSize: 12 }} tickFormatter={(v) => `${v}%`} />
+                      <YAxis type="category" dataKey="name" width={115} tick={{ fill: "#E4E4E7", fontSize: 12 }} />
                       <Tooltip
                         contentStyle={{
                           backgroundColor: "#121218",
@@ -2591,7 +2592,7 @@ export function ScoutingWorkspace({
                         <LabelList
                           dataKey="barLabel"
                           position="right"
-                          style={{ fill: "#94A3B8", fontSize: 10.5, fontFamily: "ui-monospace, monospace" }}
+                          style={{ fill: "#94A3B8", fontSize: 12, fontFamily: "ui-monospace, monospace" }}
                         />
                       </Bar>
                     </BarChart>
@@ -2627,12 +2628,12 @@ export function ScoutingWorkspace({
                               <div className="truncate text-[12.5px] font-medium text-[#F6F5F1]">
                                 {d.champ_a} + {d.champ_b}
                               </div>
-                              <div className="font-mono text-[9.5px] text-[#8E8E99]">
+                              <div className="font-mono text-[12px] text-[#8E8E99]">
                                 {d.player_a} / {d.player_b}
                               </div>
                             </div>
                           </div>
-                          <span className="shrink-0 font-mono text-[11px] font-semibold text-[#7DD3FC]">
+                          <span className="shrink-0 font-mono text-[12px] font-semibold text-[#7DD3FC]">
                             {d.wins}–{d.games - d.wins} ({Math.round(d.wr * 100)}%)
                           </span>
                         </div>
@@ -2649,9 +2650,9 @@ export function ScoutingWorkspace({
             <div data-testid="archetype-profile" className="bento-card rounded-[26px] p-5">
               <SectionHeading title={t(locale, "archetype_profile_heading")} />
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[460px] text-left font-mono text-[11.5px] tabular-nums">
+                <table className="w-full min-w-[460px] text-left font-mono text-[12px] tabular-nums">
                   <thead>
-                    <tr className="border-b border-white/[0.08] text-[10px] uppercase tracking-wider text-[#8E8E99]">
+                    <tr className="border-b border-white/[0.08] text-[12px] uppercase tracking-wider text-[#8E8E99]">
                       <th className="py-2 pr-2 font-medium">Archetype</th>
                       <th className="py-2 px-2 font-medium">Record</th>
                       <th className="py-2 px-2 font-medium">Win rate</th>
@@ -2727,7 +2728,7 @@ export function ScoutingWorkspace({
                         {t(locale, "team_gold_curve_heading")}
                       </h3>
                       {isGoldCurveFallback && (
-                        <span className="inline-flex items-center rounded-md border border-amber-400/40 bg-amber-500/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-300">
+                        <span className="inline-flex items-center rounded-md border border-amber-400/40 bg-amber-500/12 px-2 py-0.5 font-mono text-[12px] font-semibold text-amber-300">
                           Showing All-Games trajectory (side-specific gold curves omitted to stay &lt;4 MB)
                         </span>
                       )}
@@ -2736,7 +2737,7 @@ export function ScoutingWorkspace({
                       {focusedTeam.team_name} · Average gold trajectory across All Games (blue), Wins (emerald), and Losses (dashed ruby)
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums">
+                  <div className="flex flex-wrap items-center gap-2 font-mono text-[12px] tabular-nums">
                     {[
                       ["@6m", gc.all[2]],
                       ["@12m", gc.all[4]],
@@ -2770,12 +2771,12 @@ export function ScoutingWorkspace({
                       <XAxis
                         dataKey="min"
                         stroke="#71717A"
-                        tick={{ fill: "#8E8E99", fontSize: 11 }}
+                        tick={{ fill: "#8E8E99", fontSize: 12 }}
                         axisLine={{ stroke: "rgba(255,255,255,0.08)" }}
                       />
                       <YAxis
                         stroke="#71717A"
-                        tick={{ fill: "#8E8E99", fontSize: 11 }}
+                        tick={{ fill: "#8E8E99", fontSize: 12 }}
                         tickFormatter={(v) => `${v > 0 ? "+" : ""}${Math.round(Number(v) / 100) / 10}k`}
                         axisLine={false}
                         width={46}
@@ -2870,7 +2871,7 @@ export function ScoutingWorkspace({
                   />
                   <div className="grid grid-cols-2 gap-2.5 font-mono tabular-nums">
                     <div className="luxury-card rounded-lg p-2.5">
-                      <div className="text-[9.5px] uppercase text-[#8E8E99]">{t(locale, "metric_ctrl_wards")}</div>
+                      <div className="text-[12px] uppercase text-[#8E8E99]">{t(locale, "metric_ctrl_wards")}</div>
                       <div className="mt-0.5 text-[17px] font-semibold text-[#7DD3FC]">
                         {summ.avg_control_wards !== null && summ.avg_control_wards !== undefined
                           ? summ.avg_control_wards.toFixed(1)
@@ -2878,7 +2879,7 @@ export function ScoutingWorkspace({
                       </div>
                     </div>
                     <div className="luxury-card rounded-lg p-2.5">
-                      <div className="text-[9.5px] uppercase text-[#8E8E99]">{t(locale, "metric_wards_cleared")}</div>
+                      <div className="text-[12px] uppercase text-[#8E8E99]">{t(locale, "metric_wards_cleared")}</div>
                       <div className="mt-0.5 text-[17px] font-semibold text-[#7DD3FC]">
                         {summ.avg_wards_cleared_per_min !== null && summ.avg_wards_cleared_per_min !== undefined
                           ? `${summ.avg_wards_cleared_per_min.toFixed(2)}/m`
@@ -2886,7 +2887,7 @@ export function ScoutingWorkspace({
                       </div>
                     </div>
                     <div className="luxury-card rounded-lg p-2.5">
-                      <div className="text-[9.5px] uppercase text-[#8E8E99]">
+                      <div className="text-[12px] uppercase text-[#8E8E99]">
                         Oracle Lens Swap
                       </div>
                       <div className="mt-0.5 text-[16px] font-semibold text-[#E4E4E7]">
@@ -2894,12 +2895,12 @@ export function ScoutingWorkspace({
                       </div>
                     </div>
                     <div className="luxury-card rounded-lg p-2.5">
-                      <div className="text-[9.5px] uppercase text-[#8E8E99]">{t(locale, "vision_per_min")}</div>
+                      <div className="text-[12px] uppercase text-[#8E8E99]">{t(locale, "vision_per_min")}</div>
                       <div className="mt-0.5 text-[16px] font-semibold text-[#34D399]">
                         {summ.avg_vision_per_min !== null ? summ.avg_vision_per_min.toFixed(2) : "—"}
                       </div>
                       {summ.first_scuttle_rate !== undefined && (
-                        <div className="text-[9px] text-[#7DD3FC]">
+                        <div className="text-[12px] text-[#7DD3FC]">
                           {focusedTeam.has_2026 ? t(locale, "metric_first_scuttle") : "3:30 Scuttle %"}: {Math.round(summ.first_scuttle_rate * 100)}%
                         </div>
                       )}
@@ -2916,7 +2917,7 @@ export function ScoutingWorkspace({
                   />
                   <div className="grid grid-cols-2 gap-2.5 font-mono tabular-nums">
                     <div className="luxury-card rounded-lg p-2.5">
-                      <div className="text-[9.5px] uppercase text-[#8E8E99]">Baron Power Play</div>
+                      <div className="text-[12px] uppercase text-[#8E8E99]">Baron Power Play</div>
                       <div
                         className={`mt-0.5 text-[17px] font-semibold ${
                           (summ.avg_baron_power_play ?? 0) >= 0 ? "text-[#34D399]" : "text-[#FB7185]"
@@ -2926,26 +2927,26 @@ export function ScoutingWorkspace({
                           ? `${summ.avg_baron_power_play >= 0 ? "+" : ""}${summ.avg_baron_power_play}g`
                           : "—"}
                       </div>
-                      <div className="text-[9px] text-[#71717A]">n={summ.baron_power_plays_n ?? 0} Barons</div>
+                      <div className="text-[12px] text-[#71717A]">n={summ.baron_power_plays_n ?? 0} Barons</div>
                     </div>
                     <div className="luxury-card rounded-lg p-2.5">
-                      <div className="text-[9.5px] uppercase text-[#8E8E99]">Baron Control %</div>
+                      <div className="text-[12px] uppercase text-[#8E8E99]">Baron Control %</div>
                       <div className="mt-0.5 text-[17px] font-semibold text-[#C4B5FD]">
                         {Math.round(summ.baron_rate * 100)}%
                       </div>
-                      <div className="text-[9px] text-[#71717A]">Herald {Math.round(summ.herald_rate * 100)}%</div>
+                      <div className="text-[12px] text-[#71717A]">Herald {Math.round(summ.herald_rate * 100)}%</div>
                     </div>
                     <div
                       title="Win rate in games where the team reached a ≥+3,000g mid-game lead (3-min gold curve, excluding final Nexus push)."
                       className="luxury-card rounded-lg p-2.5 cursor-help"
                     >
-                      <div className="text-[9.5px] uppercase text-[#8E8E99]">Major Lead Closeout</div>
+                      <div className="text-[12px] uppercase text-[#8E8E99]">Major Lead Closeout</div>
                       <div className="mt-0.5 text-[16px] font-semibold text-[#34D399]">
                         {summ.closeout_rate !== null && summ.closeout_rate !== undefined
                           ? `${Math.round(summ.closeout_rate * 100)}%`
                           : "—"}
                       </div>
-                      <div className="text-[9px] text-[#71717A]">
+                      <div className="text-[12px] text-[#71717A]">
                         {summ.closeout_k ?? 0}/{summ.closeout_n ?? 0} games · ≥+3k Lead
                       </div>
                     </div>
@@ -2953,13 +2954,13 @@ export function ScoutingWorkspace({
                       title="Win rate in games where the team fell into a ≥3,000g mid-game deficit (3-min gold curve, excluding final Nexus push)."
                       className="luxury-card rounded-lg p-2.5 cursor-help"
                     >
-                      <div className="text-[9.5px] uppercase text-[#8E8E99]">Deficit Comeback</div>
+                      <div className="text-[12px] uppercase text-[#8E8E99]">Deficit Comeback</div>
                       <div className="mt-0.5 text-[16px] font-semibold text-[#7DD3FC]">
                         {summ.comeback_rate !== null && summ.comeback_rate !== undefined
                           ? `${Math.round(summ.comeback_rate * 100)}%`
                           : "—"}
                       </div>
-                      <div className="text-[9px] text-[#71717A]">
+                      <div className="text-[12px] text-[#71717A]">
                         {summ.comeback_k ?? 0}/{summ.comeback_n ?? 0} games · ≥3k Deficit
                       </div>
                     </div>
@@ -2984,13 +2985,13 @@ export function ScoutingWorkspace({
                           <div className="truncate text-[12.5px] font-semibold text-[#F6F5F1]">
                             {idx + 1}. {lnk.player_a} + {lnk.player_b}
                           </div>
-                          <div className="font-mono text-[9.5px] text-[#8E8E99]">
+                          <div className="font-mono text-[12px] text-[#8E8E99]">
                             {roleLabel(lnk.role_a, locale)} + {roleLabel(lnk.role_b, locale)} · {lnk.games} {lnk.games === 1 ? "game" : "games"}
                           </div>
                         </div>
                         <div className="shrink-0 text-right font-mono tabular-nums">
                           <div className="text-[13px] font-bold text-[#7DD3FC]">{lnk.assists_per_game}/game</div>
-                          <div className="text-[9px] text-[#71717A]">{lnk.total_assists} ast</div>
+                          <div className="text-[12px] text-[#71717A]">{lnk.total_assists} ast</div>
                         </div>
                       </div>
                     ))}
@@ -3015,9 +3016,9 @@ export function ScoutingWorkspace({
                           <div className="min-w-0">
                             <div className="truncate text-[13px] font-semibold text-[#F6F5F1]">
                               {j.champion}{" "}
-                              <span className="font-mono text-[10px] text-[#8E8E99]">({j.games} {j.games === 1 ? "game" : "games"})</span>
+                              <span className="font-mono text-[12px] text-[#8E8E99]">({j.games} {j.games === 1 ? "game" : "games"})</span>
                             </div>
-                            <div className="font-mono text-[10px] text-[#A1A1AA]">
+                            <div className="font-mono text-[12px] text-[#A1A1AA]">
                               Top {j.startTopPct}%{" "}
                               <span className={j.startTopDeltaPp >= 0 ? "text-[#34D399]" : "text-[#FDA4AF]"}>
                                 (<SignedPp value={j.startTopDeltaPp} decimals={0} />)
@@ -3029,13 +3030,13 @@ export function ScoutingWorkspace({
                             </div>
                           </div>
                         </div>
-                        <span className="shrink-0 rounded border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] text-[#7DD3FC]">
+                        <span className="shrink-0 rounded border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[12px] text-[#7DD3FC]">
                           {j.primaryGankLane
                             ? `1st: ${roleLabel(j.primaryGankLane, locale)}${j.totalGanks > 0 ? ` (${j.topGankCount}/${j.totalGanks})` : ""}`
                             : t(locale, "insufficient_gank_data")}
                         </span>
                       </div>
-                      <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/[0.06] font-mono text-[10px] text-[#94A3B8]">
+                      <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/[0.06] font-mono text-[12px] text-[#94A3B8]">
                         <span>
                           Drake {j.dragonPct}%{" "}
                           <strong className={j.dragonDeltaPp >= 0 ? "text-[#34D399]" : "text-[#FDA4AF]"}>
@@ -3051,14 +3052,14 @@ export function ScoutingWorkspace({
                 {/* B. Priority Champion Pick -> Early 14m Gold Shift (1v1 Lane GD@14m Δ vs Player's Own Lane Avg) */}
                 {causalMacro.championGoldShifts.length > 0 && (
                   <div className="pt-2 border-t border-white/[0.07] space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-[#CBD5E1]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] font-semibold text-[#CBD5E1]">
                       <span className="inline-flex items-center gap-1.5">
                         <TrendingUp className="h-3.5 w-3.5 text-[#38BDF8]" />
                         <span>
                           Priority Pick → 1v1 Lane Gold Shift (GD@14m Δ vs Player Lane Avg · 3+ games)
                         </span>
                       </span>
-                      <span className="font-mono text-[10px] text-[#8E8E99]">
+                      <span className="font-mono text-[12px] text-[#8E8E99]">
                         Click for evidence
                       </span>
                     </div>
@@ -3094,14 +3095,14 @@ export function ScoutingWorkspace({
                                 {cg.champion}{" "}
                                 <span className="font-normal text-[#94A3B8]">· {cg.player}</span>
                               </div>
-                              <div className="font-mono text-[10px] text-[#8E8E99]">
+                              <div className="font-mono text-[12px] text-[#8E8E99]">
                                 {cg.wins}W–{cg.games - cg.wins}L ({cg.wrPct}% WR) · GD@14m {cg.avgGd14 >= 0 ? "+" : ""}
                                 {cg.avgGd14}g
                               </div>
                             </div>
                           </div>
                           <span
-                            className={`shrink-0 rounded-md px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums ${
+                            className={`shrink-0 rounded-md px-2 py-0.5 font-mono text-[12px] font-bold tabular-nums ${
                               cg.gd14DeltaVsTeam >= 0
                                 ? "bg-[#10B981]/16 text-[#34D399]"
                                 : "bg-[#F43F5E]/16 text-[#FDA4AF]"
@@ -3120,7 +3121,7 @@ export function ScoutingWorkspace({
               {/* Active Tournament Drift */}
               <div className="bento-card rounded-[26px] p-5 flex flex-wrap items-center justify-between gap-4">
                 <div>
-                  <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-[#38BDF8]">
+                  <div className="flex items-center gap-1.5 font-mono text-[12px] uppercase tracking-wider text-[#38BDF8]">
                     <Sparkles className="h-3.5 w-3.5" />
                     {t(locale, "tournament_calib_heading")}
                   </div>
@@ -3129,7 +3130,7 @@ export function ScoutingWorkspace({
                     {focusedTeam.macro.tournament_calibration.event_games} games)
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] tabular-nums">
+                <div className="flex flex-wrap items-center gap-3 font-mono text-[12px] tabular-nums">
                   <span className="luxury-card rounded-lg px-3 py-1.5">
                     WR{" "}
                     <strong className="text-[#7DD3FC]">

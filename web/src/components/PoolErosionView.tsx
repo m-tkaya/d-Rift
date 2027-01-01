@@ -7,6 +7,7 @@ import {
   ROLES,
   type Bo5PoolErosionReport,
 } from "@/lib/draft-engine";
+import { formatWinPct } from "@/lib/pro-coach";
 import type {
   MatchupDeepSeriesComparison,
   SeriesFullBlueprintReport,
@@ -84,7 +85,7 @@ export const PoolErosionView = memo(function PoolErosionView({
             </h2>
             <span
               title="Deterministic Mulberry32 Monte Carlo Web Worker engine"
-              className="rounded-full border border-[#38BDF8]/35 bg-[#38BDF8]/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#7DD3FC] tabular-nums"
+              className="rounded-full border border-[#38BDF8]/35 bg-[#38BDF8]/12 px-2 py-0.5 font-mono text-[12px] font-semibold text-[#7DD3FC] tabular-nums"
             >
               {monteCarloErosion.simulations.toLocaleString("en-US")} Series ·{" "}
               {mcWorkerActive ? "Live Worker" : "Seeded"}
@@ -95,14 +96,14 @@ export const PoolErosionView = memo(function PoolErosionView({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] tabular-nums">
+        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[12px] tabular-nums">
           {isBo3 ? (
             <>
               <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[#CBD5E1]">
                 Reach G3 <strong className="text-[#7DD3FC]">{((seriesBlueprint.outcomeProbs.reachProbs[2] ?? 0.5) * 100).toFixed(1)}%</strong>
               </span>
               <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[#CBD5E1]">
-                Bo3 Win <strong className="text-[#6EE7B7]">{(seriesBlueprint.outcomeProbs.seriesWinProb * 100).toFixed(1)}%</strong>
+                Bo3 Win <strong className="text-[#6EE7B7]">{formatWinPct(seriesBlueprint.outcomeProbs.seriesWinProb).our}</strong>
               </span>
               <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[#94A3B8]">
                 Avg <strong className="text-white">{seriesBlueprint.outcomeProbs.expectedGames.toFixed(1)} games</strong>
@@ -117,7 +118,7 @@ export const PoolErosionView = memo(function PoolErosionView({
                 Reach G5 <strong className="text-[#7DD3FC]">{((seriesBlueprint.outcomeProbs.reachProbs[4] ?? monteCarloErosion.reach.reachProbs[4]) * 100).toFixed(1)}%</strong>
               </span>
               <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[#94A3B8]">
-                E[G] <strong className="text-white">{seriesBlueprint.outcomeProbs.expectedGames.toFixed(2)}</strong>
+                Expected games <strong className="text-white">{seriesBlueprint.outcomeProbs.expectedGames.toFixed(2)}</strong>
               </span>
             </>
           )}
@@ -126,14 +127,14 @@ export const PoolErosionView = memo(function PoolErosionView({
 
       {/* Theme-Adaptive SVG Erosion Curve (WCAG >= 7:1 in BOTH Studio Light & Obsidian Dark) */}
       <div className="rounded-2xl border border-[#E4E7EC] bg-[#F8F9FA] p-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-2 font-mono text-[10.5px]">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2 font-mono text-[12px]">
           <span className="text-[#475467]">
             {ourTeam.team_name} Total Surviving Comfort Pool (5 Roles Combined)
           </span>
-          <div className="flex items-center gap-3 text-[10px] text-[#475467]">
+          <div className="flex items-center gap-3 text-[12px] text-[#475467]">
             <span className="inline-flex items-center gap-1.5">
               <span className="inline-block h-2 w-4 rounded-sm bg-[#0284C7]/20 border border-[#0284C7]/50" />
-              <span>P10–P90 Band</span>
+              <span>Likely range (80% of simulations)</span>
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="inline-block h-0.5 w-4 bg-[#0284C7]" />
@@ -154,7 +155,7 @@ export const PoolErosionView = memo(function PoolErosionView({
             return (
               <g key={`yt-${tv}`}>
                 <line x1={padL} x2={W - padR} y1={y} y2={y} stroke="var(--erosion-grid)" strokeDasharray="3 3" />
-                <text x={padL - 8} y={y + 3.5} textAnchor="end" fill="var(--erosion-sub-text)" fontSize="10" fontFamily="monospace">
+                <text x={padL - 8} y={y + 3.5} textAnchor="end" fill="var(--erosion-sub-text)" fontSize="10.5" fontFamily="monospace">
                   {tv}
                 </text>
               </g>
@@ -176,7 +177,7 @@ export const PoolErosionView = memo(function PoolErosionView({
                 <text x={cx} y={H - 16} textAnchor="middle" fill="var(--erosion-axis-text)" fontSize="10.5" fontWeight="700" fontFamily="monospace">
                   G{g.gameNumber}
                 </text>
-                <text x={cx} y={H - 4} textAnchor="middle" fill="var(--erosion-sub-text)" fontSize="9" fontFamily="monospace">
+                <text x={cx} y={H - 4} textAnchor="middle" fill="var(--erosion-sub-text)" fontSize="10.5" fontFamily="monospace">
                   {reachPct}% reach
                 </text>
               </g>
@@ -209,7 +210,7 @@ export const PoolErosionView = memo(function PoolErosionView({
                     : "border-white/[0.08] bg-white/[0.03]"
               }`}
             >
-              <div className="flex items-center justify-between text-[10px]">
+              <div className="flex items-center justify-between text-[12px]">
                 <span className="uppercase font-bold text-[#38BDF8]">{roleLabel(r, locale)}</span>
                 <span className={`font-bold ${!known ? "text-[#94A3B8]" : highRisk ? "text-[#FB7185]" : medRisk ? "text-amber-300" : "text-[#34D399]"}`}>
                   {known ? `${lateRisk.toFixed(0)}% risk` : "no data"}
@@ -233,7 +234,7 @@ export const PoolErosionView = memo(function PoolErosionView({
                   className={`h-full rounded-full ${highRisk ? "bg-[#F43F5E]" : medRisk ? "bg-[#F59E0B]" : "bg-[#10B981]"}`}
                 />
               </div>
-              <div className="text-[10px] text-[#94A3B8]">
+              <div className="text-[12px] text-[#94A3B8]">
                 {known ? (
                   <>
                     G1 {g1.median} → G{numGames} {gEnd.median}{" "}
@@ -262,9 +263,9 @@ export const PoolErosionView = memo(function PoolErosionView({
                 : "Deep-Series Reality Check (G1–2 → Fearless G3–5)"}
             </h3>
           </div>
-          <span className="font-mono text-[10px] text-[#94A3B8]">Verified GRID Game-Number Splits</span>
+          <span className="font-mono text-[12px] text-[#94A3B8]">Verified GRID Game-Number Splits</span>
         </div>
-        <p className="text-[11.5px] text-[#CBD5E1] leading-snug">{deepSeriesComparison.summaryLine}</p>
+        <p className="text-[12px] text-[#CBD5E1] leading-snug">{deepSeriesComparison.summaryLine}</p>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 font-mono tabular-nums">
           {(
             [
@@ -284,12 +285,12 @@ export const PoolErosionView = memo(function PoolErosionView({
             return (
               <div key={`decay-${side}`} className="rounded-xl border border-white/[0.07] bg-white/[0.025] p-2.5 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className={`font-sans text-[12px] font-bold truncate ${accent}`}>{data.teamName}</span>
-                  <span className={`shrink-0 rounded-full border px-2 py-px text-[9.5px] font-bold ${verdictBadgeCls}`}>
+                  <span className={`font-sans text-[12px] font-bold ${accent}`}>{data.teamName}</span>
+                  <span className={`shrink-0 rounded-full border px-2 py-px text-[12px] font-bold ${verdictBadgeCls}`}>
                     {data.verdictLabel}
                   </span>
                 </div>
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[10.5px] text-[#E2E8F0]">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-[#E2E8F0]">
                   <span>
                     <span className="text-[#94A3B8]">G1–2:</span>{" "}
                     <strong>{data.g12WrPct !== null ? `${data.g12WrPct}%` : "—"}</strong>{" "}
@@ -303,7 +304,7 @@ export const PoolErosionView = memo(function PoolErosionView({
                   </span>
                 </div>
                 {(data.wrDeltaPp !== null || data.gd14Delta !== null) && (
-                  <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
                     {data.wrDeltaPp !== null && (
                       <span
                         className={`rounded px-1.5 py-px font-bold ${

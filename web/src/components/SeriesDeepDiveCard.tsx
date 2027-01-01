@@ -6,6 +6,7 @@ import { ChampAvatar } from "./ChampAvatar";
 import { Pp } from "./Term";
 import { StructuralRiskNote } from "./cockpit/StructuralRisk";
 import { POOL_DEPTH_NOTE } from "@/lib/coach/side-advice";
+import { formatWinPct } from "@/lib/pro-coach";
 import type {
   SeriesFullBlueprintReport,
   SeriesGameBlueprint,
@@ -83,24 +84,24 @@ export const SeriesDeepDiveCard = memo(function SeriesDeepDiveCard({
             </h3>
           </div>
           <span
-            className={`rounded-full px-2.5 py-0.5 font-mono text-[10.5px] font-bold tabular-nums ${
+            className={`rounded-full px-2.5 py-0.5 font-mono text-[12px] font-bold tabular-nums ${
               (isBo1 ? inspectedGameBp.winProb : seriesBlueprint.outcomeProbs.seriesWinProb) >= 0.5
                 ? "border border-[#10B981]/40 bg-[#10B981]/15 text-[#6EE7B7]"
                 : "border border-[#F43F5E]/40 bg-[#F43F5E]/15 text-[#FDA4AF]"
             }`}
           >
             {ourTag} {formatTag} Win:{" "}
-            {((isBo1 ? inspectedGameBp.winProb : seriesBlueprint.outcomeProbs.seriesWinProb) * 100).toFixed(1)}%
+            {formatWinPct(isBo1 ? inspectedGameBp.winProb : seriesBlueprint.outcomeProbs.seriesWinProb).our}
           </span>
           {!isBo1 && (
-            <span className="rounded-full border border-white/10 bg-white/[0.05] px-2 py-0.5 font-mono text-[10px] text-[#CBD5E1] tabular-nums">
+            <span className="rounded-full border border-white/10 bg-white/[0.05] px-2 py-0.5 font-mono text-[12px] text-[#CBD5E1] tabular-nums">
               Avg Length: {seriesBlueprint.outcomeProbs.expectedGames.toFixed(1)} games
             </span>
           )}
         </div>
 
         {!isBo1 && (
-          <div className="flex flex-wrap items-center gap-1 font-mono text-[10px] tabular-nums">
+          <div className="flex flex-wrap items-center gap-1 font-mono text-[12px] tabular-nums">
             {seriesBlueprint.outcomeProbs.scoreLines.map((sl, slIdx) => (
               <span
                 key={sl.score}
@@ -133,7 +134,7 @@ export const SeriesDeepDiveCard = memo(function SeriesDeepDiveCard({
                   aria-selected={active}
                   data-testid={`series-blueprint-tab-g${gb.gameNumber}`}
                   onClick={() => onSelectGameIdx(idx)}
-                  className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[11px] font-semibold cursor-pointer tabular-nums ${
+                  className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[12px] font-semibold cursor-pointer tabular-nums ${
                     active
                       ? "border-[#38BDF8] bg-[#38BDF8]/18 text-white"
                       : "border-white/10 bg-white/[0.03] text-[#94A3B8] hover:border-white/25 hover:text-white"
@@ -146,7 +147,7 @@ export const SeriesDeepDiveCard = memo(function SeriesDeepDiveCard({
                   />
                   <span>Game {gb.gameNumber}</span>
                   <span
-                    className={`rounded px-1 py-px text-[9.5px] font-bold ${
+                    className={`rounded px-1 py-px text-[12px] font-bold ${
                       gb.winProb >= 0.52
                         ? "bg-[#10B981]/20 text-[#6EE7B7]"
                         : gb.winProb <= 0.48
@@ -157,7 +158,7 @@ export const SeriesDeepDiveCard = memo(function SeriesDeepDiveCard({
                     {ourTag} {Math.round(gb.winProb * 100)}%
                   </span>
                   {idx >= (isBo3 ? 2 : 3) && (
-                    <span className="text-[9px] text-[#94A3B8]">{reachPct}% reach</span>
+                    <span className="text-[12px] text-[#94A3B8]">{reachPct}% reach</span>
                   )}
                   {hasBanThreat && (
                     <span aria-label="Ban risk warning" className="h-2 w-2 rounded-full bg-amber-400" />
@@ -167,7 +168,7 @@ export const SeriesDeepDiveCard = memo(function SeriesDeepDiveCard({
             })}
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] text-[#94A3B8] tabular-nums">
+          <div className="flex flex-wrap items-center gap-1.5 font-mono text-[12px] text-[#94A3B8] tabular-nums">
             <span
               className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-bold ${
                 inspectedGameBp.ourMapSide === "blue"
@@ -223,7 +224,7 @@ export const SeriesDeepDiveCard = memo(function SeriesDeepDiveCard({
           return (
             <div
               data-testid="series-win-driver-strip"
-              className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 py-1.5 font-mono text-[10px] tabular-nums text-[#CBD5E1]"
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 py-1.5 font-mono text-[12px] tabular-nums text-[#CBD5E1]"
             >
               <span className="inline-flex flex-wrap items-center gap-1">
                 <span className="text-[#94A3B8]">
@@ -269,7 +270,7 @@ export const SeriesDeepDiveCard = memo(function SeriesDeepDiveCard({
         })()}
         <StructuralRiskNote draftEdge={inspectedGameBp} ourTeam={ourTeam} oppTeam={oppTeam} tone="dark" />
         {inspectedGameBp.gameNumber >= 3 && (
-          <p className="text-[11px] text-[#94A3B8]">{POOL_DEPTH_NOTE}.</p>
+          <p className="text-[12px] text-[#94A3B8]">{POOL_DEPTH_NOTE}.</p>
         )}
       </div>
 
@@ -278,17 +279,14 @@ export const SeriesDeepDiveCard = memo(function SeriesDeepDiveCard({
         {/* Col 1: Predicted Phase-1 Bans */}
         <div className="lg:col-span-4 rounded-xl border border-white/[0.08] bg-black/30 p-3 space-y-2.5">
           <div className="flex items-center justify-between gap-1">
-            <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#94A3B8]">
+            <span className="inline-flex items-center gap-1.5 font-mono text-[12px] font-bold uppercase tracking-wider text-[#94A3B8]">
               <Ban className="h-3 w-3 text-[#FB7185]" />
               <span>Phase-1 Bans (G{inspectedGameBp.gameNumber})</span>
-            </span>
-            <span className="font-mono text-[9px] text-[#64748B] whitespace-nowrap shrink-0">
-              V4.6 · 64.4%
             </span>
           </div>
 
           <div className="space-y-1">
-            <div className="font-mono text-[9.5px] font-semibold uppercase tracking-wide text-[#7DD3FC]">
+            <div className="font-mono text-[12px] font-semibold uppercase tracking-wide text-[#7DD3FC]">
               Our Ban Plan vs {oppTeam.team_name}
             </div>
             <div className="space-y-1">
@@ -300,18 +298,18 @@ export const SeriesDeepDiveCard = memo(function SeriesDeepDiveCard({
                   <div className="flex items-center gap-1.5 min-w-0">
                     <ChampAvatar name={b.champion} ddKey={model.champions[b.champion]?.dd_key} size="xs" banned className="!h-5 !w-5" />
                     <div className="min-w-0">
-                      <div className="truncate text-[11.5px] font-bold text-white leading-tight">{b.champion}</div>
-                      <div className="text-[9.5px] text-[#94A3B8] leading-snug">{b.reason}</div>
+                      <div className="truncate text-[12px] font-bold text-white leading-tight">{b.champion}</div>
+                      <div className="text-[12px] text-[#94A3B8] leading-snug">{b.reason}</div>
                     </div>
                   </div>
                   {b.sourceTag === "pinch" || b.sourceTag === "choke" ? (
-                    <span className="shrink-0 rounded bg-[#38BDF8]/15 border border-[#38BDF8]/30 px-1.5 py-px font-mono text-[9.5px] font-bold uppercase tracking-wide text-[#7DD3FC]">
+                    <span className="shrink-0 rounded bg-[#38BDF8]/15 border border-[#38BDF8]/30 px-1.5 py-px font-mono text-[12px] font-bold uppercase tracking-wide text-[#7DD3FC]">
                       {b.sourceTag === "pinch" ? "Pinch" : "Choke"}
                     </span>
                   ) : (
                     <span
                       title={`Teams like us usually ban it ${b.probabilityPct}% of the time`}
-                      className="shrink-0 font-mono text-[10px] font-semibold text-[#7DD3FC] tabular-nums cursor-help"
+                      className="shrink-0 font-mono text-[12px] font-semibold text-[#7DD3FC] tabular-nums cursor-help"
                     >
                       {(b.evPp ?? 0) >= 0 ? "+" : "−"}
                       {Math.abs(b.evPp ?? 0).toFixed(1)}%
@@ -323,7 +321,7 @@ export const SeriesDeepDiveCard = memo(function SeriesDeepDiveCard({
           </div>
 
           <div className="space-y-1 pt-1 border-t border-white/[0.07]">
-            <div className="font-mono text-[9.5px] font-semibold uppercase tracking-wide text-[#FDA4AF]">
+            <div className="font-mono text-[12px] font-semibold uppercase tracking-wide text-[#FDA4AF]">
               {possessive(oppTeam.team_name)} 3 Likely Bans vs Us
             </div>
             <div className="space-y-1">
@@ -340,22 +338,22 @@ export const SeriesDeepDiveCard = memo(function SeriesDeepDiveCard({
                     <ChampAvatar name={b.champion} ddKey={model.champions[b.champion]?.dd_key} size="xs" banned className="!h-5 !w-5" />
                     <div className="min-w-0">
                       <div className="flex items-center gap-1">
-                        <span className="truncate text-[11.5px] font-bold text-white leading-tight">{b.champion}</span>
+                        <span className="truncate text-[12px] font-bold text-white leading-tight">{b.champion}</span>
                         {b.threatensPlannedRole && (
-                          <span className="shrink-0 rounded bg-amber-400/25 px-1 py-px font-mono text-[8.5px] font-bold text-amber-200">
+                          <span className="shrink-0 rounded bg-amber-400/25 px-1 py-px font-mono text-[12px] font-bold text-amber-200">
                             Hits our {roleLabel(b.threatensPlannedRole, locale)}!
                           </span>
                         )}
                       </div>
-                      <div className="text-[9.5px] text-[#94A3B8] leading-snug">{b.reason}</div>
+                      <div className="text-[12px] text-[#94A3B8] leading-snug">{b.reason}</div>
                     </div>
                   </div>
                   {b.sourceTag === "pinch" || b.sourceTag === "choke" ? (
-                    <span className="shrink-0 rounded bg-[#F43F5E]/18 border border-[#F43F5E]/35 px-1.5 py-px font-mono text-[9.5px] font-bold uppercase tracking-wide text-[#FDA4AF]">
+                    <span className="shrink-0 rounded bg-[#F43F5E]/18 border border-[#F43F5E]/35 px-1.5 py-px font-mono text-[12px] font-bold uppercase tracking-wide text-[#FDA4AF]">
                       {b.sourceTag === "pinch" ? "Pinch" : "Choke"}
                     </span>
                   ) : (
-                    <span className="shrink-0 font-mono text-[10px] font-semibold text-[#FDA4AF] tabular-nums">
+                    <span className="shrink-0 font-mono text-[12px] font-semibold text-[#FDA4AF] tabular-nums">
                       {b.probabilityPct}% B1
                     </span>
                   )}
@@ -368,12 +366,12 @@ export const SeriesDeepDiveCard = memo(function SeriesDeepDiveCard({
         {/* Col 2: Comp Story & 5-Axis */}
         <div className="lg:col-span-5 rounded-xl border border-white/[0.08] bg-black/30 p-3 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#94A3B8]">
+            <span className="inline-flex items-center gap-1.5 font-mono text-[12px] font-bold uppercase tracking-wider text-[#94A3B8]">
               <Sparkles className="h-3 w-3 text-[#A78BFA]" />
               <span>Comp Story &amp; Win Condition</span>
             </span>
             <span
-              className={`rounded-md px-1.5 py-0.5 font-mono text-[9.5px] font-bold ${
+              className={`rounded-md px-1.5 py-0.5 font-mono text-[12px] font-bold ${
                 inspectedGameBp.clockOwner === "ours"
                   ? "bg-[#10B981]/18 text-[#6EE7B7]"
                   : inspectedGameBp.clockOwner === "opp"
@@ -394,7 +392,7 @@ export const SeriesDeepDiveCard = memo(function SeriesDeepDiveCard({
             const ourSideWord = ourIsBlue ? "Blue" : "Red";
             const oppSideWord = ourIsBlue ? "Red" : "Blue";
             return (
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
                 <span
                   className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-semibold ${
                     ourIsBlue
@@ -404,12 +402,12 @@ export const SeriesDeepDiveCard = memo(function SeriesDeepDiveCard({
                 >
                   <span className={`h-2 w-2 rounded-full shrink-0 ${ourIsBlue ? "bg-[#3B82F6]" : "bg-[#EF4444]"}`} />
                   <span>
-                    <strong className="font-mono text-[10px] mr-1">{ourTag} ({ourSideWord}):</strong>
+                    <strong className="font-mono text-[12px] mr-1">{ourTag} ({ourSideWord}):</strong>
                     {inspectedGameBp.ourIdentity.label} ({inspectedGameBp.ourIdentity.spikeWindow})
                   </span>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="text-[#64748B] font-mono text-[10px]">vs</span>
+                  <span className="text-[#64748B] font-mono text-[12px]">vs</span>
                   <span
                     className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-semibold ${
                       ourIsBlue
@@ -419,7 +417,7 @@ export const SeriesDeepDiveCard = memo(function SeriesDeepDiveCard({
                   >
                     <span className={`h-2 w-2 rounded-full shrink-0 ${ourIsBlue ? "bg-[#EF4444]" : "bg-[#3B82F6]"}`} />
                     <span>
-                      <strong className="font-mono text-[10px] mr-1">{oppTag} ({oppSideWord}):</strong>
+                      <strong className="font-mono text-[12px] mr-1">{oppTag} ({oppSideWord}):</strong>
                       {inspectedGameBp.oppIdentity.label}
                     </span>
                   </span>
@@ -430,25 +428,25 @@ export const SeriesDeepDiveCard = memo(function SeriesDeepDiveCard({
 
           <div className="space-y-1">
             <p className="text-[12px] font-semibold text-white leading-snug">{inspectedGameBp.winCondHeadline}</p>
-            <p className="text-[11px] text-[#CBD5E1] leading-snug">{inspectedGameBp.clashPlan}</p>
+            <p className="text-[12px] text-[#CBD5E1] leading-snug">{inspectedGameBp.clashPlan}</p>
           </div>
 
           {inspectedGameBp.fiveAxis.ready && (
             <div className="space-y-1.5 pt-1 border-t border-white/[0.07]">
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-1 font-mono text-[9.5px] tabular-nums">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-1 font-mono text-[12px] tabular-nums">
                 {inspectedGameBp.fiveAxis.axes.map((ax) => (
                   <div
                     key={ax.key}
                     className="rounded-lg border border-white/[0.07] bg-white/[0.025] px-1.5 py-1 text-center"
                   >
-                    <div className="truncate text-[8.5px] uppercase text-[#94A3B8]">
+                    <div className="text-[12px] text-[#94A3B8]">
                       {ax.key === "prio" ? "Prio" : ax.key === "frontline" ? "Front" : ax.key === "engage" ? "Engage" : ax.key === "range" ? "Range" : "Scale"}
                     </div>
                     <div className="mt-0.5 font-bold">
                       <span className={ax.winner === "ours" ? "text-[#6EE7B7]" : ax.winner === "opp" ? "text-[#94A3B8]" : "text-white"}>
                         {ax.ourScore.toFixed(1)}
                       </span>
-                      <span className="text-[#64748B] mx-0.5 text-[8px]">vs</span>
+                      <span className="text-[#64748B] mx-0.5 text-[12px]">vs</span>
                       <span className={ax.winner === "opp" ? "text-[#FDA4AF]" : "text-[#94A3B8]"}>
                         {ax.oppScore.toFixed(1)}
                       </span>
@@ -463,21 +461,21 @@ export const SeriesDeepDiveCard = memo(function SeriesDeepDiveCard({
         {/* Col 3: Enemy Threat Watch & Plan B */}
         <div className="lg:col-span-3 rounded-xl border border-white/[0.08] bg-black/30 p-3 flex flex-col justify-between gap-2.5">
           <div className="space-y-2.5">
-            <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#94A3B8]">
+            <span className="inline-flex items-center gap-1.5 font-mono text-[12px] font-bold uppercase tracking-wider text-[#94A3B8]">
               <ShieldAlert className="h-3 w-3 text-amber-300" />
               <span>Enemy Watch &amp; Plan B</span>
             </span>
 
             {inspectedGameBp.enemyTopThreat && (
               <div className="rounded-lg border border-[#F43F5E]/25 bg-[#F43F5E]/[0.06] p-2 space-y-1">
-                <div className="font-mono text-[9px] font-bold uppercase text-[#FDA4AF]">
+                <div className="font-mono text-[12px] font-bold uppercase text-[#FDA4AF]">
                   Key {oppTeam.team_name} Threat
                 </div>
                 <div className="flex items-center gap-2">
                   <ChampAvatar name={inspectedGameBp.enemyTopThreat.champion} ddKey={model.champions[inspectedGameBp.enemyTopThreat.champion]?.dd_key} size="xs" className="!h-6 !w-6" />
                   <div className="min-w-0">
-                    <div className="truncate text-[11.5px] font-bold text-white leading-tight">{inspectedGameBp.enemyTopThreat.champion}</div>
-                    <div className="font-mono text-[9.5px] text-[#CBD5E1] leading-snug">
+                    <div className="truncate text-[12px] font-bold text-white leading-tight">{inspectedGameBp.enemyTopThreat.champion}</div>
+                    <div className="font-mono text-[12px] text-[#CBD5E1] leading-snug">
                       {inspectedGameBp.enemyTopThreat.playerName} ({roleLabel(inspectedGameBp.enemyTopThreat.role, locale)})
                       {inspectedGameBp.enemyTopThreat.games > 0
                         ? ` · ${inspectedGameBp.enemyTopThreat.games} ${inspectedGameBp.enemyTopThreat.games === 1 ? "game" : "games"} (${inspectedGameBp.enemyTopThreat.wrPct}%)`
@@ -490,17 +488,17 @@ export const SeriesDeepDiveCard = memo(function SeriesDeepDiveCard({
 
             {inspectedGameBp.contingencyPivot ? (
               <div className="rounded-lg border border-amber-400/35 bg-amber-500/[0.08] p-2 space-y-1.5">
-                <div className="font-mono text-[9px] font-bold uppercase text-amber-300">
+                <div className="font-mono text-[12px] font-bold uppercase text-amber-300">
                   If {inspectedGameBp.contingencyPivot.threatenedChamp} Banned / Stolen
                 </div>
-                <p className="text-[10px] text-[#E2E8F0] leading-snug">{inspectedGameBp.contingencyPivot.reason}</p>
+                <p className="text-[12px] text-[#E2E8F0] leading-snug">{inspectedGameBp.contingencyPivot.reason}</p>
                 <div className="flex items-center gap-1.5 pt-0.5">
                   <ChampAvatar name={inspectedGameBp.contingencyPivot.backupChamp} ddKey={model.champions[inspectedGameBp.contingencyPivot.backupChamp]?.dd_key} size="xs" className="!h-5 !w-5" />
                   <div className="min-w-0">
-                    <div className="truncate text-[11px] font-bold text-[#6EE7B7] leading-tight">
+                    <div className="truncate text-[12px] font-bold text-[#6EE7B7] leading-tight">
                       Pivot → {inspectedGameBp.contingencyPivot.backupChamp}
                     </div>
-                    <div className="text-[9.5px] text-[#CBD5E1] leading-snug">{inspectedGameBp.contingencyPivot.backupReason}</div>
+                    <div className="text-[12px] text-[#CBD5E1] leading-snug">{inspectedGameBp.contingencyPivot.backupReason}</div>
                   </div>
                 </div>
                 <button
@@ -520,7 +518,7 @@ export const SeriesDeepDiveCard = memo(function SeriesDeepDiveCard({
                       onSetCellChamp(safeInspectedIdx, "our", pv.role, pv.backupChamp);
                     }
                   }}
-                  className="tactical-btn w-full inline-flex items-center justify-center gap-1 rounded-lg bg-amber-400/20 border border-amber-300/45 px-2 py-1 font-mono text-[10px] font-bold text-amber-100 hover:bg-amber-400/35 cursor-pointer"
+                  className="tactical-btn w-full inline-flex items-center justify-center gap-1 rounded-lg bg-amber-400/20 border border-amber-300/45 px-2 py-1 font-mono text-[12px] font-bold text-amber-100 hover:bg-amber-400/35 cursor-pointer"
                 >
                   <span>
                     Swap {roleLabel(inspectedGameBp.contingencyPivot.role, locale)} →{" "}
@@ -529,7 +527,7 @@ export const SeriesDeepDiveCard = memo(function SeriesDeepDiveCard({
                 </button>
               </div>
             ) : (
-              <div className="rounded-lg border border-[#10B981]/30 bg-[#10B981]/[0.07] p-2 text-[10.5px] text-[#6EE7B7]">
+              <div className="rounded-lg border border-[#10B981]/30 bg-[#10B981]/[0.07] p-2 text-[12px] text-[#6EE7B7]">
                 Low ban-conflict risk — none of our planned Game {inspectedGameBp.gameNumber} picks sit in{" "}
                 {possessive(oppTeam.team_name)} top Phase-1 ban sheet.
               </div>
@@ -539,7 +537,7 @@ export const SeriesDeepDiveCard = memo(function SeriesDeepDiveCard({
           <button
             type="button"
             onClick={() => onLaunchGame(inspectedGameBp.gameNumber)}
-            className="tactical-btn w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#38BDF8]/45 bg-[#38BDF8]/16 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#38BDF8] hover:text-[#05070B] cursor-pointer"
+            className="tactical-btn w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#38BDF8]/45 bg-[#38BDF8]/16 px-3 py-1.5 text-[12px] font-bold text-white hover:bg-[#38BDF8] hover:text-[#05070B] cursor-pointer"
           >
             <Play className="h-3 w-3 fill-current" />
             <span>Launch Game {inspectedGameBp.gameNumber} Live</span>

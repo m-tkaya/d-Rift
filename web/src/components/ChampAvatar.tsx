@@ -20,8 +20,8 @@ interface ChampAvatarProps {
 }
 
 const SIZE_MAP = {
-  xs: "w-6 h-6 text-[9.5px] rounded-md",
-  sm: "w-8 h-8 text-[10.5px] rounded-lg",
+  xs: "w-6 h-6 text-[12px] rounded-md",
+  sm: "w-8 h-8 text-[12px] rounded-lg",
   md: "w-10 h-10 text-xs rounded-xl",
   lg: "w-12 h-12 text-sm rounded-xl",
   xl: "w-14 h-14 text-base rounded-2xl",
@@ -158,7 +158,7 @@ export const ChampAvatar = memo(function ChampAvatar({
           style={{ backgroundColor: "rgba(14, 16, 20, 0.22)" }}
           className="absolute inset-0 z-[2] flex items-end justify-end rounded-[inherit] p-[2px]"
         >
-          <span className="rounded bg-[#F59E0B] px-1 py-[0.5px] font-mono text-[8.5px] font-bold leading-none text-[#0E1014]">
+          <span className="rounded bg-[#F59E0B] px-1 py-[0.5px] font-mono text-[12px] font-bold leading-none text-[#0E1014]">
             {`G${burnedGame}`}
           </span>
         </div>

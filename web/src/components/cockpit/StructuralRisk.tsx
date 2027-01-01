@@ -17,7 +17,7 @@ function activeRisks({ draftEdge, ourTeam, oppTeam }: Props) {
 }
 
 /** Sits beside the Win% badge so nobody reads a learned Win% as "Full-AD is fine". */
-export function StructuralRiskBadge(props: Props) {
+export function StructuralRiskBadge({ compact = false, ...props }: Props & { compact?: boolean }) {
   return (
     <>
       {activeRisks(props).map(({ key, tag, risk }) => (
@@ -26,12 +26,14 @@ export function StructuralRiskBadge(props: Props) {
           role="alert"
           data-testid={`structural-risk-${key}`}
           title={`${risk.reasons.join(", ")}. Hand-set coach rule, not learned from data.`}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[#DC2626] bg-[#DC2626] px-2.5 py-1 text-[11.5px] font-bold text-white"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#DC2626] bg-[#DC2626] px-2.5 py-1 text-[12px] font-bold text-white"
         >
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
           <span>
-            {tag}: {risk.level} COMP RISK{" "}
-            <span className="font-medium">(Coach Rule — Win% assumes standard pro comps)</span>
+            {tag}: {risk.level} COMP RISK
+            {!compact && (
+              <span className="font-medium"> (Coach Rule — Win% assumes standard pro comps)</span>
+            )}
           </span>
         </span>
       ))}
@@ -47,7 +49,7 @@ export function StructuralRiskNote({ tone = "light", ...props }: Props & { tone?
   return (
     <div
       data-testid="structural-risk-note"
-      className={`rounded-xl border p-2.5 text-[11.5px] space-y-1 ${
+      className={`rounded-xl border p-2.5 text-[12px] space-y-1 ${
         tone === "dark"
           ? "border-[#F43F5E]/45 bg-[#F43F5E]/10 text-[#FECDD3]"
           : "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]"

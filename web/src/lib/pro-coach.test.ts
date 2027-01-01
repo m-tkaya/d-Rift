@@ -20,6 +20,7 @@ import {
   getChampionPortraitUrl,
   lintBo5Series,
   recommendSlotActions,
+  readEarlyJungle,
   resolveMatchupEra,
   resolveTeamRolesAndFlex,
   resolveWardCall,
@@ -62,6 +63,7 @@ import {
   formatRolePinchDirective,
   formatBo5SeriesPlanCsv,
   formatBo5SeriesPlanDriftDsl,
+  buildDraftVerdict,
   formatDraftReviewMarkdown,
   formatPlayerDirectoryCsv,
   formatPoolMatrixMarkdown,
@@ -502,6 +504,16 @@ describe("d-Rift V6.2 Pro-Coach Touches (Scrim Intel, Flex Override, 1v1 Lane & 
       model,
       locale: "en",
     });
+    const verdict = buildDraftVerdict({
+      winCondition: winCon,
+      fiveAxis: auditA,
+      structuralRisk: { ours: { level: "SEVERE", reasons: ["no AP damage"] }, opp: { level: "NONE", reasons: [] } },
+      mapPressure: computeCrossLaneMapPressure(lanes, model, c9, lyon, "red"),
+      earlyJungle: readEarlyJungle(lyon),
+      era: resolveMatchupEra(c9, lyon),
+      oppName: lyon.team_name,
+      oppMapSide: "red",
+    });
     const mdReview = formatDraftReviewMarkdown({
       ourTeam: c9,
       oppTeam: lyon,
@@ -515,8 +527,10 @@ describe("d-Rift V6.2 Pro-Coach Touches (Scrim Intel, Flex Override, 1v1 Lane & 
       laneMatchups: lanes,
       winCondition: winCon,
       fiveAxis: auditA,
+      verdict,
       locale: "en",
     });
+    expect(mdReview).toContain(`**Biggest risk:** ${verdict.biggestRisk.text}`);
     expect(mdReview).toContain("5-Axis Comp Audit");
     expect(mdReview).toContain("Cloud9 Kia");
     expect(mdReview).toContain("LYON");

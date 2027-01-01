@@ -1,7 +1,7 @@
 "use client";
 
 import React, { memo } from "react";
-import { Check, Flame, RotateCcw } from "lucide-react";
+import { Check, RotateCcw } from "lucide-react";
 import { ChampAvatar } from "./ChampAvatar";
 import type {
   DraftModelBundle,
@@ -26,13 +26,11 @@ interface LiveDraftTimelineProps {
   onSelectGameTab: (gameNum: number | null) => void;
   ourTeamId: string;
   ourMapSide: MapSide;
-  ourIsFirstPick: boolean;
   schedule: DraftTurnSlot[];
   actions: string[];
   activeIdx: number;
   isDraftComplete: boolean;
   onSelectSlot: (idx: number) => void;
-  burnedCount: number;
   model: DraftModelBundle;
 }
 
@@ -56,13 +54,11 @@ export const LiveDraftTimeline = memo(function LiveDraftTimeline({
   onSelectGameTab,
   ourTeamId,
   ourMapSide,
-  ourIsFirstPick,
   schedule,
   actions,
   activeIdx,
   isDraftComplete,
   onSelectSlot,
-  burnedCount,
   model,
 }: LiveDraftTimelineProps) {
   const maxGames = seriesFormat === "bo1" ? 1 : seriesFormat === "bo3" ? 3 : 5;
@@ -85,13 +81,13 @@ export const LiveDraftTimeline = memo(function LiveDraftTimeline({
       data-testid="live-draft-timeline"
       className="bento-card rounded-2xl px-2.5 sm:px-3 py-1 space-y-1"
     >
-      {/* Row 1: Clickable Per-Game Series Tabs + 2026 First Selection Indicator */}
+      {/* Row 1: Clickable Per-Game Series Tabs (pick order, turn count and burns are read in the Scoreboard) */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           {seriesFormat === "bo1" ? (
             <span
               data-testid="draft-game-tab-1"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#0284C7] bg-[#F0F9FF] px-2.5 py-1 font-mono text-[11px] font-bold text-[#0369A1]"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#0284C7] bg-[#F0F9FF] px-2.5 py-1 font-mono text-[12px] font-bold text-[#0369A1]"
             >
               <span>Game 1 · Single Game</span>
             </span>
@@ -100,7 +96,7 @@ export const LiveDraftTimeline = memo(function LiveDraftTimeline({
               role="tablist"
               aria-label="Series game tabs"
               data-testid="draft-series-game-tabs"
-              className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-[#E4E7EC] bg-[#F3F5F8] p-0.5 font-mono text-[11px]"
+              className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-[#E4E7EC] bg-[#F3F5F8] p-0.5 font-mono text-[12px]"
             >
               {gameNumbers.map((gn) => {
                 const doneSnap = completedGames[gn];
@@ -150,7 +146,7 @@ export const LiveDraftTimeline = memo(function LiveDraftTimeline({
                     <span>Game {gn}</span>
                     {doneSnap && (
                       <span
-                        className={`text-[9.5px] uppercase ${
+                        className={`text-[12px] uppercase ${
                           isSelected
                             ? "text-[#CBD5E1]"
                             : doneSnap.winner === "us"
@@ -175,7 +171,7 @@ export const LiveDraftTimeline = memo(function LiveDraftTimeline({
               type="button"
               data-testid="draft-return-active-game-btn"
               onClick={() => onSelectGameTab(null)}
-              className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-[#0284C7] bg-[#0284C7] px-2.5 py-1 font-mono text-[10.5px] font-bold text-white hover:bg-[#0369A1] cursor-pointer"
+              className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-[#0284C7] bg-[#0284C7] px-2.5 py-1 font-mono text-[12px] font-bold text-white hover:bg-[#0369A1] cursor-pointer"
             >
               <RotateCcw className="h-3 w-3" />
               <span>Return to Live Game {activeGameNumber}</span>
@@ -183,34 +179,6 @@ export const LiveDraftTimeline = memo(function LiveDraftTimeline({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 font-mono text-[10.5px] text-[#475467] tabular-nums">
-          <span
-            data-testid="timeline-order-readout"
-            className="inline-flex items-center gap-1 rounded-md border border-[#E4E7EC] bg-[#F8F9FA] px-2 py-0.5 font-semibold"
-          >
-            <span
-              className={`h-2 w-2 rounded-full ${
-                (ourIsFirstPick ? ourMapSide : ourMapSide === "blue" ? "red" : "blue") === "blue"
-                  ? "bg-[#0284C7]"
-                  : "bg-[#DC2626]"
-              }`}
-            />
-            <span>
-              1st Pick:{" "}
-              <strong className="text-[#0B0F17]">
-                {(ourIsFirstPick ? ourMapSide : ourMapSide === "blue" ? "red" : "blue") === "blue"
-                  ? "Blue"
-                  : "Red"}
-              </strong>
-            </span>
-          </span>
-          {seriesFormat !== "bo1" && (
-            <span className="inline-flex items-center gap-1 text-[#B45309] font-semibold">
-              <Flame className="h-3 w-3 text-[#D97706]" />
-              <span>{burnedCount} Fearless burned</span>
-            </span>
-          )}
-        </div>
       </div>
 
       {/* Row 2: 20-Slot Visual Horizontal Dual-Track Draft Timeline (1–6 | 7–12 | 13–16 | 17–20) */}
@@ -221,7 +189,7 @@ export const LiveDraftTimeline = memo(function LiveDraftTimeline({
         <div className="flex items-stretch gap-1.5 min-w-[680px]">
           {PHASE_GROUPS.map((group) => (
             <div key={group.id} className="flex-1 space-y-0.5">
-              <div className="flex items-center justify-between px-0.5 font-mono text-[8px] font-bold uppercase tracking-wider text-[#667085] leading-none">
+              <div className="flex items-center justify-between px-0.5 font-mono text-[12px] font-bold uppercase tracking-wider text-[#667085] leading-none">
                 <span>{group.label}</span>
               </div>
               <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${group.end - group.start}, minmax(0, 1fr))` }}>
@@ -243,7 +211,7 @@ export const LiveDraftTimeline = memo(function LiveDraftTimeline({
                       onClick={() => canJump && onSelectSlot(idx)}
                       title={`Turn ${slot.seq}: ${slot.label} (${isBlue ? "Blue" : "Red"}${ch ? ` — ${ch}` : canJump ? " — active turn" : " — sequential turn"})`}
                       className={`group relative flex flex-col items-center justify-center rounded-md border py-0.5 px-0.5 transition-all ${
-                        canJump ? "cursor-pointer" : "cursor-default opacity-65"
+                        canJump ? "cursor-pointer" : "cursor-default"
                       } ${
                         isAct
                           ? isBlue
@@ -272,7 +240,7 @@ export const LiveDraftTimeline = memo(function LiveDraftTimeline({
                         />
                       ) : (
                         <span
-                          className={`mt-0.5 inline-flex h-4 items-center justify-center font-mono text-[8.5px] font-bold leading-none ${
+                          className={`mt-0.5 inline-flex h-4 items-center justify-center font-mono text-[12px] font-bold leading-none ${
                             isAct
                               ? isBlue
                                 ? "text-[#0284C7]"
@@ -283,7 +251,7 @@ export const LiveDraftTimeline = memo(function LiveDraftTimeline({
                           {shortCode}
                         </span>
                       )}
-                      <span className="font-mono text-[7.5px] font-semibold text-[#667085] leading-none tabular-nums">
+                      <span className="font-mono text-[12px] font-semibold text-[#667085] leading-none tabular-nums">
                         {slot.seq}
                       </span>
                     </button>

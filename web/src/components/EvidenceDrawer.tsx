@@ -59,9 +59,9 @@ function EvidenceTable({
       : `Patch ${recentPatches?.[0] ?? "—"}`;
   return (
     <div className="space-y-2.5">
-      <table className="w-full font-mono text-[11.5px] tabular-nums">
+      <table className="w-full font-mono text-[12px] tabular-nums">
         <thead>
-          <tr className="border-b border-white/[0.08] text-[10px] uppercase tracking-wider text-[#8E8E99]">
+          <tr className="border-b border-white/[0.08] text-[12px] uppercase tracking-wider text-[#8E8E99]">
             <th className="py-1.5 pr-2 text-left font-medium">Sample</th>
             <th className="py-1.5 px-2 text-right font-medium">k/n</th>
             <th className="py-1.5 px-2 text-right font-medium">Rate</th>
@@ -138,7 +138,7 @@ export function EvidenceDrawer({
               />
             )}
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-[#38BDF8]">
+              <div className="flex items-center gap-1.5 font-mono text-[12px] uppercase tracking-[0.12em] text-[#38BDF8]">
                 <ShieldCheck className="h-3.5 w-3.5" />
                 {t(locale, "evidence_drawer_title")}
               </div>
@@ -158,7 +158,7 @@ export function EvidenceDrawer({
           </button>
         </div>
 
-        <div className="border-b border-white/[0.06] bg-white/[0.02] px-5 py-2.5 font-mono text-[11px] text-[#A1A1AA] tabular-nums">
+        <div className="border-b border-white/[0.06] bg-white/[0.02] px-5 py-2.5 font-mono text-[12px] text-[#A1A1AA] tabular-nums">
           {selection.teamName} · {selection.totalLabel ?? `${selection.totalK}/${selection.totalN} games`}
         </div>
 
@@ -213,7 +213,7 @@ export function EvidenceDrawer({
           )}
         </div>
 
-        <div className="border-t border-white/[0.06] px-5 py-3 font-mono text-[10px] text-[#71717A]">
+        <div className="border-t border-white/[0.06] px-5 py-3 font-mono text-[12px] text-[#71717A]">
           GRID match data, aggregates only. Splits with 1-2 games in one part are hidden.
         </div>
       </div>

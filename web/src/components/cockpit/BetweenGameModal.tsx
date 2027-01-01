@@ -5,7 +5,7 @@ import { ArrowRight, CheckCircle2, Flame, Lock, ShieldCheck, Trophy, X } from "l
 import { ChampAvatar } from "../ChampAvatar";
 import { advise2026FirstSelection } from "@/lib/draft-engine";
 import { fmtGameShort, roleLabel, t } from "@/lib/i18n";
-import { solve2026RoFsMinimax } from "@/lib/pro-coach";
+import { formatWinPct, solve2026RoFsMinimax } from "@/lib/pro-coach";
 import { isComfortPoolEntry } from "@/lib/player-data";
 import { useDialogFocusTrap } from "@/lib/use-dialog-focus-trap";
 import type {
@@ -208,7 +208,7 @@ export function BetweenGameModal({
         {/* Header */}
         <div className="flex items-start justify-between gap-3">
           <div className="space-y-1">
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-[#38BDF8]/30 bg-[#38BDF8]/12 px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-[#7DD3FC]">
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-[#38BDF8]/30 bg-[#38BDF8]/12 px-2.5 py-0.5 font-mono text-[12px] font-semibold text-[#7DD3FC]">
               <Flame className="h-3 w-3" />
               <span>
                 {clinchesSeries
@@ -234,7 +234,7 @@ export function BetweenGameModal({
 
         {/* 1. Winner Selection */}
         <div className="space-y-2">
-          <div className="text-[11.5px] font-semibold text-[#94A3B8]">
+          <div className="text-[12px] font-semibold text-[#94A3B8]">
             1. Game {gameNumber} Winner
           </div>
           <div className="grid grid-cols-2 gap-2.5">
@@ -272,7 +272,7 @@ export function BetweenGameModal({
               <Lock className="h-3.5 w-3.5" />
               Entering Hard Fearless Vault ({newBurnsCount} picks)
             </span>
-            <span className="font-mono text-[11px] text-[#CBD5E1]">
+            <span className="font-mono text-[12px] text-[#CBD5E1]">
               Total locked: {nextBurnedSet.size}
             </span>
           </div>
@@ -280,7 +280,7 @@ export function BetweenGameModal({
             {[...ourPicksThisGame, ...oppPicksThisGame].map((ch) => (
               <div
                 key={ch}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-black/40 border border-white/[0.08] px-2 py-1 text-[11px] text-[#E2E8F0]"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-black/40 border border-white/[0.08] px-2 py-1 text-[12px] text-[#E2E8F0]"
               >
                 <ChampAvatar name={ch} ddKey={model.champions[ch]?.dd_key} size="xs" burnedGame={gameNumber} />
                 <span>{ch}</span>
@@ -288,10 +288,10 @@ export function BetweenGameModal({
             ))}
           </div>
           {!clinchesSeries && (burnAdaptation.oppTightest || burnAdaptation.ourTightest) && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-white/[0.08] text-[11px]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-white/[0.08] text-[12px]">
               {burnAdaptation.oppTightest && (
                 <div className="rounded-xl border border-[#F43F5E]/25 bg-[#F43F5E]/[0.07] px-3 py-2 space-y-0.5">
-                  <div className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#FDA4AF]">
+                  <div className="font-mono text-[12px] font-bold uppercase tracking-wider text-[#FDA4AF]">
                     Game {nextGameNumber} Pinch Target ({oppTeam.team_name})
                   </div>
                   <div className="font-semibold text-white">
@@ -300,7 +300,7 @@ export function BetweenGameModal({
                       {burnAdaptation.oppTightest.remainingCount} comfort left
                     </span>
                   </div>
-                  <div className="text-[10.5px] text-[#CBD5E1]">
+                  <div className="text-[12px] text-[#CBD5E1]">
                     {burnAdaptation.oppTightest.burnedNow.length > 0
                       ? `Burned in G${gameNumber} (both teams): ${burnAdaptation.oppTightest.burnedNow.join(", ")} · `
                       : ""}
@@ -312,7 +312,7 @@ export function BetweenGameModal({
               )}
               {burnAdaptation.ourTightest && (
                 <div className="rounded-xl border border-[#38BDF8]/25 bg-[#38BDF8]/[0.07] px-3 py-2 space-y-0.5">
-                  <div className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#7DD3FC]">
+                  <div className="font-mono text-[12px] font-bold uppercase tracking-wider text-[#7DD3FC]">
                     Game {nextGameNumber} Pool Watch ({ourTeam.team_name})
                   </div>
                   <div className="font-semibold text-white">
@@ -321,7 +321,7 @@ export function BetweenGameModal({
                       {burnAdaptation.ourTightest.remainingCount} comfort left
                     </span>
                   </div>
-                  <div className="text-[10.5px] text-[#CBD5E1]">
+                  <div className="text-[12px] text-[#CBD5E1]">
                     {burnAdaptation.ourTightest.burnedNow.length > 0
                       ? `Burned in G${gameNumber} (both teams): ${burnAdaptation.ourTightest.burnedNow.join(", ")} · `
                       : ""}
@@ -338,7 +338,7 @@ export function BetweenGameModal({
         {/* 3. Series Clincher Summary OR 2026 RoFS 2-Stage Minimax Solver for Game k+1 */}
         {clinchesSeries ? (
           <div className="rounded-2xl border border-[#10B981]/35 bg-[#10B981]/[0.1] p-4 space-y-2">
-            <div className="inline-flex items-center gap-1.5 text-[11.5px] font-bold text-[#6EE7B7]">
+            <div className="inline-flex items-center gap-1.5 text-[12px] font-bold text-[#6EE7B7]">
               <Trophy className="h-4 w-4" />
               <span>
                 {seriesFormat.toUpperCase()} Series Clinched · Final Score {projectedOurWins}–{projectedOppWins}
@@ -355,11 +355,11 @@ export function BetweenGameModal({
         ) : (
         <div className="rounded-2xl border border-[#38BDF8]/30 bg-[#38BDF8]/[0.08] p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-[11.5px] font-bold text-[#7DD3FC]">
+            <span className="inline-flex items-center gap-1.5 text-[12px] font-bold text-[#7DD3FC]">
               <ShieldCheck className="h-4 w-4" />
               {t(locale, "rofs_minimax_title")} · {fmtGameShort(nextGameNumber, locale)}
             </span>
-            <span className="text-[11px] text-[#CBD5E1]">
+            <span className="text-[12px] text-[#CBD5E1]">
               {!ourWon
                 ? "You hold First Selection (post-loss)"
                 : "Opponent holds First Selection"}
@@ -398,21 +398,21 @@ export function BetweenGameModal({
                   <div className="min-w-0 space-y-0.5">
                     <div className="flex flex-wrap items-center gap-2 text-[12px] font-semibold text-white">
                       {br.isOptimal && (
-                        <span className="shrink-0 rounded bg-[#10B981]/25 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-[#6EE7B7]">
+                        <span className="shrink-0 rounded bg-[#10B981]/25 px-1.5 py-0.5 font-mono text-[12px] font-bold text-[#6EE7B7]">
                           OPTIMAL
                         </span>
                       )}
                       <span className="truncate">{br.choiceLabel}</span>
                     </div>
-                    <div className="text-[11px] text-[#94A3B8] truncate">
+                    <div className="text-[12px] text-[#94A3B8] truncate">
                       {br.oppCounterLabel} · {br.resultingCellLabel}
                     </div>
                   </div>
                   <div className="text-right shrink-0 font-mono tabular-nums">
                     <div className="text-[13px] font-bold text-[#7DD3FC]">
-                      {(br.ourMinimaxProb * 100).toFixed(1)}%
+                      {formatWinPct(br.ourMinimaxProb).our}
                     </div>
-                    <div className="text-[9.5px] text-[#94A3B8]">{t(locale, "rofs_minimax_floor")}</div>
+                    <div className="text-[12px] text-[#94A3B8]">{t(locale, "rofs_minimax_floor")}</div>
                   </div>
                 </button>
               );
@@ -420,11 +420,11 @@ export function BetweenGameModal({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/[0.1]">
-            <span className="text-[11.5px] font-medium text-[#94A3B8]">
+            <span className="text-[12px] font-medium text-[#94A3B8]">
               Game {nextGameNumber} Setup:
             </span>
             <div className="flex items-center gap-2">
-              <div className="inline-flex rounded-xl bg-black/45 p-0.5 border border-white/[0.09] text-[11.5px]">
+              <div className="inline-flex rounded-xl bg-black/45 p-0.5 border border-white/[0.09] text-[12px]">
                 <button
                   type="button"
                   onClick={() => setNextMapSide("blue")}
@@ -445,7 +445,7 @@ export function BetweenGameModal({
                 </button>
               </div>
 
-              <div className="inline-flex rounded-xl bg-black/45 p-0.5 border border-white/[0.09] text-[11.5px]">
+              <div className="inline-flex rounded-xl bg-black/45 p-0.5 border border-white/[0.09] text-[12px]">
                 <button
                   type="button"
                   onClick={() => setNextIsFirstPick(true)}

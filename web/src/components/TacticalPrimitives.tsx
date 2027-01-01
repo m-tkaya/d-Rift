@@ -19,7 +19,7 @@ interface TeamBrandSpec {
 
 const TEAM_BRAND_MAP: Array<[string, TeamBrandSpec]> = [
   ["cloud9", { tag: "C9", primary: "#1D4ED8", accent: "#3B82F6", fg: "#FFFFFF" }],
-  ["flyquest", { tag: "FLY", primary: "#059669", accent: "#10B981", fg: "#FFFFFF" }],
+  ["flyquest", { tag: "FLY", primary: "#047857", accent: "#10B981", fg: "#FFFFFF" }],
   ["lyon", { tag: "LYON", primary: "#B45309", accent: "#F59E0B", fg: "#FFFFFF" }],
   ["liquid", { tag: "TL", primary: "#1E40AF", accent: "#3B82F6", fg: "#FFFFFF" }],
   ["100 thieves", { tag: "100T", primary: "#DC2626", accent: "#EF4444", fg: "#FFFFFF" }],
@@ -168,17 +168,17 @@ export function TeamCrest({
   const fallbackStyle: TeamBrandSpec = region?.includes("LCK")
     ? { tag: getTeamTag(name), primary: "#BE123C", accent: "#F43F5E", fg: "#FFFFFF" }
     : region?.includes("LEC")
-      ? { tag: getTeamTag(name), primary: "#059669", accent: "#10B981", fg: "#FFFFFF" }
+      ? { tag: getTeamTag(name), primary: "#047857", accent: "#10B981", fg: "#FFFFFF" }
       : { tag: getTeamTag(name), primary: "#1D4ED8", accent: "#3B82F6", fg: "#FFFFFF" };
 
   const spec = matched ?? fallbackStyle;
   const tag = spec.tag;
 
   const dims = {
-    xs: { box: "h-6 w-6", font: tag.length >= 4 ? "text-[7px]" : "text-[8.5px]" },
-    sm: { box: "h-7 w-7", font: tag.length >= 4 ? "text-[8px]" : "text-[9.5px]" },
-    md: { box: "h-9 w-9", font: tag.length >= 4 ? "text-[9.5px]" : "text-[11px]" },
-    lg: { box: "h-11 w-11", font: tag.length >= 4 ? "text-[11px]" : "text-[13px]" },
+    xs: { box: "h-6 min-w-6 px-0.5", font: "text-[12px]" },
+    sm: { box: "h-7 min-w-7 px-0.5", font: "text-[12px]" },
+    md: { box: "h-9 min-w-9 px-0.5", font: "text-[12px]" },
+    lg: { box: "h-11 min-w-11 px-1", font: tag.length >= 4 ? "text-[12px]" : "text-[13px]" },
   }[size];
 
   return (
@@ -243,13 +243,13 @@ export function KpiMetricTile({
   };
   return (
     <div key={value} className="tile-changed bento-card rounded-2xl px-4 py-3.5">
-      <div className="text-[11.5px] font-semibold text-[var(--ink-muted)]">{label}</div>
+      <div className="text-[12px] font-semibold text-[var(--ink-muted)]">{label}</div>
       <div
         className={`value-flash mt-1 font-broadcast text-[30px] font-extrabold leading-none tracking-tight tabular-nums ${colorMap[tone]}`}
       >
         {value}
       </div>
-      {sub && <div className="mt-1.5 text-[11.5px] text-[var(--ink-muted)] tabular-nums truncate">{sub}</div>}
+      {sub && <div className="mt-1.5 text-[12px] text-[var(--ink-muted)] tabular-nums truncate">{sub}</div>}
     </div>
   );
 }
@@ -306,7 +306,7 @@ export function SegmentedTabs<T extends string>({
                 {opt.label}
                 {opt.badge !== undefined && (
                   <span
-                    className={`font-mono text-[10.5px] ${
+                    className={`font-mono text-[12px] ${
                       isDark
                         ? active
                           ? "text-[#7DD3FC] font-semibold"
@@ -338,7 +338,7 @@ export function SegmentedTabs<T extends string>({
 
   const pad =
     size === "xs"
-      ? "px-2.5 py-1 text-[11.5px]"
+      ? "px-2.5 py-1 text-[12px]"
       : size === "md"
         ? "px-4 py-1.5 text-[13px]"
         : "px-3 py-1.5 text-[12px]";
@@ -371,7 +371,7 @@ export function SegmentedTabs<T extends string>({
               <span>{opt.label}</span>
               {opt.badge !== undefined && (
                 <span
-                  className={`font-mono text-[10.5px] ${
+                  className={`font-mono text-[12px] ${
                     active ? "text-[var(--accent-blue)] font-semibold" : "text-[var(--ink-muted)]"
                   }`}
                 >
@@ -419,7 +419,7 @@ export function EvidencePill({
 }) {
   if (!onClick) {
     return (
-      <span className="inline-flex items-center gap-1 rounded-md bg-[#F1F5F9] border border-[#E2E5EC] px-2 py-0.5 text-[11px] font-medium text-[#475569] tabular-nums">
+      <span className="inline-flex items-center gap-1 rounded-md bg-[#F1F5F9] border border-[#E2E5EC] px-2 py-0.5 text-[12px] font-medium text-[#475569] tabular-nums">
         {label}
       </span>
     );
@@ -432,7 +432,7 @@ export function EvidencePill({
         onClick();
       }}
       title={t(locale, "click_for_evidence")}
-      className="tactical-btn inline-flex items-center gap-1 rounded-md bg-[#F1F5F9] border border-[#CBD5E1] px-2 py-0.5 text-[11px] font-semibold text-[#0F172A] hover:bg-[#E2E8F0] cursor-pointer tabular-nums"
+      className="tactical-btn inline-flex items-center gap-1 rounded-md bg-[#F1F5F9] border border-[#CBD5E1] px-2 py-0.5 text-[12px] font-semibold text-[#0F172A] hover:bg-[#E2E8F0] cursor-pointer tabular-nums"
     >
       <FileSearch className="h-3 w-3 text-[#1D4ED8]" />
       {label}
@@ -454,7 +454,7 @@ export function EvidenceGradeBadge({
     low_sample: "bg-[#F1F5F9] text-[#475569] border border-[#E2E8F0]",
   };
   return (
-    <span className={`inline-flex items-center rounded-md px-2 py-0.5 text-[10.5px] font-semibold ${styles[grade]}`}>
+    <span className={`inline-flex items-center rounded-md px-2 py-0.5 text-[12px] font-semibold ${styles[grade]}`}>
       {t(locale, `grade_${grade}`)}
     </span>
   );
@@ -464,7 +464,7 @@ export function SideBadge({ side }: { side: MapSide; locale?: Locale }) {
   const isBlue = side === "blue";
   return (
     <span
-      className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white ${
+      className={`inline-flex items-center rounded px-1.5 py-0.5 text-[12px] font-extrabold uppercase tracking-wider text-white ${
         isBlue ? "bg-[#1D4ED8]" : "bg-[#DC2626]"
       }`}
     >
@@ -476,7 +476,7 @@ export function SideBadge({ side }: { side: MapSide; locale?: Locale }) {
 export function OrderBadge({ isFp }: { isFp: boolean }) {
   return (
     <span
-      className={`inline-flex items-center rounded px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+      className={`inline-flex items-center rounded px-1.5 py-0.5 font-mono text-[12px] font-bold ${
         isFp
           ? "bg-[#0E1014] text-white"
           : "bg-[#EEF0F4] text-[#475569] border border-[#D8DCE6]"
@@ -489,7 +489,7 @@ export function OrderBadge({ isFp }: { isFp: boolean }) {
 
 export function ArchetypeBadge({ arch, locale }: { arch: string; locale: Locale }) {
   return (
-    <span className="inline-flex items-center rounded-md bg-[#F1F5F9] border border-[#E2E5EC] px-2 py-0.5 text-[11px] font-semibold text-[#334155]">
+    <span className="inline-flex items-center rounded-md bg-[#F1F5F9] border border-[#E2E5EC] px-2 py-0.5 text-[12px] font-semibold text-[#334155]">
       {archetypeLabel(arch, locale)}
     </span>
   );
@@ -520,7 +520,7 @@ export function CoachDnaBar({
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2 text-[12.5px]">
         <span className="text-[#334155] font-medium">{label}</span>
-        <div className="flex items-center gap-2 text-[11.5px] tabular-nums">
+        <div className="flex items-center gap-2 text-[12px] tabular-nums">
           {pct !== null ? (
             <span className="font-bold text-[#0F172A]">{pct}%</span>
           ) : (

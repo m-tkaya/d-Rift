@@ -114,10 +114,37 @@ test.describe("Global Ctrl+K Omni-Search & Mobile 390x844 Craft", () => {
       expect(stripBox!.y).toBeGreaterThanOrEqual(textBox!.y + textBox!.height - 2);
     });
 
+    test("Mobile 390x844 Live Draft puts the call first, then grid, our roster, their roster", async ({
+      strictPage: page,
+    }) => {
+      await gotoWorkspace(page, "draft");
+      const lock = page.getByRole("button", { name: /Click to Ban|Click to Pick/i }).first();
+      const box = (await lock.boundingBox())!;
+      expect(box.y + box.height).toBeLessThanOrEqual(844);
+      const tops = [];
+      for (const el of [
+        page.locator('[data-tour="draft-ai-call"]'),
+        page.locator("#draft-champion-grid"),
+        page.getByTestId("roster-player-btn-our-top"),
+        page.getByTestId("roster-player-btn-opp-top"),
+      ]) {
+        tops.push((await el.boundingBox())!.y);
+      }
+      expect(tops).toEqual([...tops].sort((a, b) => a - b));
+      const small = await page.locator('[data-tour="draft-ai-call"] button').evaluateAll((els) =>
+        els.map((el) => Math.round(el.getBoundingClientRect().height)).filter((h) => h > 0 && h < 36)
+      );
+      expect(small).toEqual([]);
+      const factors = (await page.getByRole("button", { name: "Model factor details" }).first().boundingBox())!;
+      const rankBy = (await page.getByRole("group", { name: "Rank by" }).boundingBox())!;
+      expect(factors.y + factors.height).toBeLessThanOrEqual(rankBy.y + 1);
+    });
+
     test("43. Audit F-19: Mobile 390x844 Live Draft AI status ribbon wraps cleanly with 0px overflow & >=36px header targets", async ({
       strictPage: page,
     }) => {
       await gotoWorkspace(page, "draft");
+      await page.getByTestId("scoreboard-mobile-tools").click();
       const aiToggle = page.getByRole("button", { name: /AI Opponent|Live AI/i }).first();
       await aiToggle.click();
       const ribbon = page.getByTestId("cockpit-status-ribbon");

@@ -64,7 +64,7 @@ export function TargetPriorityDumbbellCard({
             <h2 className="font-display text-[15.5px] font-extrabold tracking-[-0.015em] text-[#0B0F17]">
               Who can we run out of champions?
             </h2>
-            <span className="rounded-md border border-[#E4E7EC] bg-[#F3F5F8] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#344054]">
+            <span className="rounded-md border border-[#E4E7EC] bg-[#F3F5F8] px-1.5 py-0.5 font-mono text-[12px] font-bold text-[#344054]">
               {report.lateGamesLabel} · {report.banBudget}-Ban Pinch
             </span>
           </div>
@@ -74,13 +74,13 @@ export function TargetPriorityDumbbellCard({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 font-mono text-[10.5px] text-[#475467]">
+        <div className="flex flex-wrap items-center gap-3 font-mono text-[12px] text-[#475467]">
           <button
             type="button"
             data-testid="dumbbell-counter-move-toggle"
             aria-pressed={counterMoveActive}
             onClick={() => setCounterMoveActive((v) => !v)}
-            className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[10.5px] font-bold cursor-pointer ${
+            className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[12px] font-bold cursor-pointer ${
               counterMoveActive
                 ? "border-[#D97706] bg-[#FFFBEB] text-[#B45309]"
                 : "border-[#CBD5E1] bg-[#F8F9FA] text-[#344054] hover:border-[#0284C7] hover:text-[#0284C7]"
@@ -117,7 +117,7 @@ export function TargetPriorityDumbbellCard({
         {/* Left 7 Cols: 5-Row Interactive Dumbbell Dot Plot */}
         <div className="lg:col-span-7 space-y-1.5">
           {/* Scale Header (0% — 50% — 100%) */}
-          <div className="grid grid-cols-[132px_minmax(0,1fr)_82px] sm:grid-cols-[152px_minmax(0,1fr)_94px] items-center gap-2.5 px-2 font-mono text-[9.5px] text-[#667085]">
+          <div className="grid grid-cols-[132px_minmax(0,1fr)_82px] sm:grid-cols-[152px_minmax(0,1fr)_94px] items-center gap-2.5 px-2 font-mono text-[12px] text-[#667085]">
             <span>Opponent Starter</span>
             <div className="flex items-center justify-between">
               <span>0%</span>
@@ -188,14 +188,14 @@ export function TargetPriorityDumbbellCard({
                         {row.playerName}
                       </div>
                     )}
-                    <div className="font-mono text-[9.5px] text-[#667085] uppercase">
+                    <div className="font-mono text-[12px] text-[#667085] uppercase">
                       {roleLabel(row.role, locale)} · {row.hasData ? `${row.provenComfort} comfort` : "no data"}
                     </div>
                   </div>
                 </div>
 
                 {!row.hasData && (
-                  <span className="col-span-2 text-[11.5px] text-[#667085]">No GRID games in this role, so no risk is shown.</span>
+                  <span className="col-span-2 text-[12px] text-[#667085]">No GRID games in this role, so no risk is shown.</span>
                 )}
                 {/* Horizontal Dumbbell Track with 50% Baseline Tick */}
                 {row.hasData && (<>
@@ -266,7 +266,7 @@ export function TargetPriorityDumbbellCard({
                       {effectiveTargetPct}%
                     </span>
                   </div>
-                  <div className="text-[9.5px] font-semibold text-[#0284C7]">
+                  <div className="text-[12px] font-semibold text-[#0284C7]">
                     {counterMoveActive && row.counterPlayRiskPct < row.targetedRiskPct
                       ? `−${row.targetedRiskPct - row.counterPlayRiskPct}pp shielded`
                       : effectiveDeltaPp > 0
@@ -297,7 +297,7 @@ export function TargetPriorityDumbbellCard({
         >
           <div className="flex items-start justify-between gap-2">
             <div>
-              <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#0284C7]">
+              <div className="font-mono text-[12px] font-bold uppercase tracking-wider text-[#0284C7]">
                 {counterMoveActive ? "Shielded Counter-Move Read" : "Target Prescription"}
               </div>
               <h3 className="font-display text-[17px] font-extrabold text-[#0B0F17] leading-tight mt-0.5">
@@ -305,7 +305,7 @@ export function TargetPriorityDumbbellCard({
               </h3>
             </div>
             <span
-              className={`shrink-0 rounded-lg border px-2 py-0.5 font-mono text-[11px] font-extrabold tabular-nums ${
+              className={`shrink-0 rounded-lg border px-2 py-0.5 font-mono text-[12px] font-extrabold tabular-nums ${
                 counterMoveActive
                   ? "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]"
                   : activeRow.severity === "critical"
@@ -345,14 +345,14 @@ export function TargetPriorityDumbbellCard({
           {/* Top 3 Champions to Ban / Deny */}
           {activeRow.targetChampions.length > 0 && (
             <div className="space-y-1.5">
-              <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#667085]">
+              <div className="font-mono text-[12px] font-bold uppercase tracking-wider text-[#667085]">
                 Priority {report.banBudget}-Ban / Deny Targets
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 {activeRow.targetChampions.slice(0, 3).map((ch) => (
                   <span
                     key={`t-ch-${ch}`}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#E4E7EC] bg-white px-2 py-1 text-[11.5px] font-semibold text-[#0B0F17]"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#E4E7EC] bg-white px-2 py-1 text-[12px] font-semibold text-[#0B0F17]"
                   >
                     <ChampAvatar
                       name={ch}
@@ -369,7 +369,7 @@ export function TargetPriorityDumbbellCard({
 
           {/* Counter-Play Sensitivity & Automatic #2 Pivot */}
           {pivotRow && activeRow.hasData && (
-            <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-[11.5px] leading-snug text-[#92400E] flex items-start gap-2">
+            <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-[12px] leading-snug text-[#92400E] flex items-start gap-2">
               <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[#D97706] mt-0.5" />
               <span>
                 <strong>Counter-Play Pivot:</strong>{" "}
@@ -401,7 +401,7 @@ export function TargetPriorityDumbbellCard({
 
           {/* d-Rift 5-Axis Comp Balance Differentiator + Deep Stress Test Jump */}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#E4E7EC]">
-            <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-semibold text-[#047857]">
+            <span className="inline-flex items-center gap-1.5 font-mono text-[12px] font-semibold text-[#047857]">
               {linterErrorCount === 0 ? (
                 <CheckCircle2 className="h-3.5 w-3.5 text-[#059669]" />
               ) : (
@@ -416,7 +416,7 @@ export function TargetPriorityDumbbellCard({
               <button
                 type="button"
                 onClick={() => onInspectPinchRole(activeRow.role)}
-                className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-2.5 py-1 text-[11px] font-semibold text-[#0369A1] hover:bg-[#E0F2FE] cursor-pointer"
+                className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-2.5 py-1 text-[12px] font-semibold text-[#0369A1] hover:bg-[#E0F2FE] cursor-pointer"
               >
                 <span>Stress Test {roleLabel(activeRow.role, locale)}</span>
                 <ArrowRight className="h-3 w-3" />

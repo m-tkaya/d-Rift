@@ -3,9 +3,10 @@
 import React, { memo } from "react";
 import { AiCallCard } from "./cockpit/AiCallCard";
 import type {
+  Bot2v2MatchupRead,
   CoachFocusAwareSuggestion,
-  CompWinConditionRead,
   DeniedFallbackAlert,
+  DraftVerdict,
   FiveAxisCompAudit,
   PickStealRisk,
   RolePriorityAdvisorReport,
@@ -48,7 +49,8 @@ export interface LiveDraftCallPanelProps {
   seriesFormat?: "bo1" | "bo3" | "bo5";
   seriesScore?: { our: number; opp: number };
   fiveAxis?: FiveAxisCompAudit;
-  winCondition?: CompWinConditionRead;
+  verdict?: DraftVerdict;
+  bot2v2Read?: Bot2v2MatchupRead | null;
   onCopyDraftReview?: () => void;
   ourTeam?: TeamDossier;
   oppTeam?: TeamDossier;

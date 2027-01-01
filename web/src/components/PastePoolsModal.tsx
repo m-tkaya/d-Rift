@@ -107,9 +107,9 @@ export function PastePoolsModal({
         </div>
 
         {/* Fallback Role Selector (for bare champion lists without player/role labels) */}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#667085]">
+            <span className="font-mono text-[12px] font-bold uppercase tracking-wider text-[#667085]">
               Fallback Lane:
             </span>
             {ROLES.map((r) => (
@@ -118,7 +118,7 @@ export function PastePoolsModal({
                 type="button"
                 aria-pressed={defaultRole === r}
                 onClick={() => setDefaultRole(r)}
-                className={`rounded-lg border px-2 py-0.5 font-mono text-[10.5px] font-semibold cursor-pointer ${
+                className={`rounded-lg border px-2 py-0.5 font-mono text-[12px] font-semibold cursor-pointer ${
                   defaultRole === r
                     ? "border-[#0B0F17] bg-[#0B0F17] text-white"
                     : "border-[#E4E7EC] bg-[#F8F9FA] text-[#344054] hover:border-[#CBD5E1]"
@@ -132,7 +132,7 @@ export function PastePoolsModal({
           <button
             type="button"
             onClick={() => setRawText(sampleSnippet)}
-            className="inline-flex items-center gap-1 font-mono text-[10.5px] font-semibold text-[#0284C7] hover:underline cursor-pointer"
+            className="inline-flex items-center gap-1 font-mono text-[12px] font-semibold text-[#0284C7] hover:underline cursor-pointer"
           >
             <Sparkles className="h-3 w-3" />
             <span>Insert Example</span>
@@ -154,13 +154,13 @@ export function PastePoolsModal({
             data-testid="paste-pools-preview"
             className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-3 space-y-2"
           >
-            <div className="flex items-center justify-between gap-2 text-[11.5px] font-bold text-[#047857]">
+            <div className="flex items-center justify-between gap-2 text-[12px] font-bold text-[#047857]">
               <span>
                 Ready to apply ({parsed.items.length}{" "}
                 {parsed.items.length === 1 ? "champion" : "champions"})
               </span>
               {parsed.skipped.length > 0 && (
-                <span className="font-mono text-[10px] text-[#B45309]">
+                <span className="font-mono text-[12px] text-[#B45309]">
                   {parsed.skipped.length} unrecognized skipped
                 </span>
               )}
@@ -169,7 +169,7 @@ export function PastePoolsModal({
               {parsed.items.map((item) => (
                 <span
                   key={`${item.role}-${item.champion}`}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#A7F3D0] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#0B0F17]"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#A7F3D0] bg-white px-2 py-0.5 text-[12px] font-semibold text-[#0B0F17]"
                 >
                   <ChampAvatar
                     name={item.champion}
@@ -178,7 +178,7 @@ export function PastePoolsModal({
                     className="!h-4 !w-4"
                   />
                   <span>{item.champion}</span>
-                  <span className="font-mono text-[9.5px] text-[#0284C7]">
+                  <span className="font-mono text-[12px] text-[#0284C7]">
                     {item.playerName} ({roleLabel(item.role, locale)})
                   </span>
                 </span>
@@ -188,7 +188,7 @@ export function PastePoolsModal({
         )}
 
         {rawText.trim().length > 0 && parsed.items.length === 0 && (
-          <div className="rounded-xl border border-[#FECDD3] bg-[#FFF1F2] px-3 py-2 text-[11.5px] text-[#BE123C]">
+          <div className="rounded-xl border border-[#FECDD3] bg-[#FFF1F2] px-3 py-2 text-[12px] text-[#BE123C]">
             No recognized LoL champions found yet. Try lines like{" "}
             <code className="font-mono font-bold">{lineup.mid?.player_name ?? "Mid"}: Galio, Orianna</code>.
           </div>

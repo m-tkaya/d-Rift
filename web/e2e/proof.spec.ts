@@ -93,11 +93,41 @@ test.describe("Proof Lab — Backtest Honesty, Dual 2026 Holdout & Real Match Au
     await expect(companion).toBeVisible();
     await expect(companion).toContainText(/3-Way Exact Parity/i);
 
-    // Workstream 3.5: Headline KPI strip & "Why Official GRID Telemetry Matters" callout
-    await expect(page.getByTestId("proof-kpi-strip")).toBeVisible();
-    await expect(page.getByTestId("proof-kpi-strip")).toContainText("58.57%");
-    await expect(page.getByTestId("proof-kpi-strip")).toContainText("83.37%");
+    // The two headline numbers each appear once, large; the old KPI strip that repeated them is gone.
+    await expect(page.getByTestId("proof-kpi-strip")).toHaveCount(0);
+    await expect(page.getByText("58.57%", { exact: true }).first()).toBeVisible();
+    await expect(page.getByTestId("proof-ban-rerank-top5")).toContainText("83.4%");
     await expect(page.getByTestId("proof-why-grid-card")).toBeVisible();
     await expect(page.getByTestId("proof-why-grid-card")).toContainText("Why Official GRID Telemetry Matters");
+  });
+
+  test("Your Call First hides the pro move until the coach answers, then scores each turn once", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "proof");
+    const toggle = page.getByTestId("your-call-toggle");
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    const picker = page.getByTestId("your-call-picker");
+    const score = page.getByTestId("your-call-score");
+    await expect(picker).toBeVisible();
+    await expect(page.getByTestId("your-call-result")).toHaveCount(0);
+
+    // No timeline tooltip gives the answer away.
+    const titles = await page.locator('button[title^="Turn "]').evaluateAll((els) => els.map((el) => el.getAttribute("title")));
+    expect(titles.length).toBe(20);
+    for (const title of titles) expect(title).not.toMatch(/—|: [A-Z][a-z]+ \(/);
+
+    await page.getByTestId("your-call-option").first().click();
+    await expect(page.getByTestId("your-call-result")).toBeVisible();
+    await expect(score).toContainText(/\b[01]\/1/);
+    await page.getByTestId("your-call-next").click();
+    await page.getByTestId("your-call-skip").click();
+    await expect(score).toContainText(/\b[01]\/1/);
+
+    // Turning the mode off brings the normal replay back.
+    await toggle.click();
+    await expect(picker).toHaveCount(0);
   });
 });

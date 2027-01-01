@@ -8,7 +8,7 @@ async function lockTopCall(page: Page) {
 }
 
 test.describe("Live Draft Cockpit — 20-Turn Simulation, Undo/Redo, Branches, Dark Mode & Fearless (1440x900)", () => {
-  test("13. renders #1 Call with 2-Ply + Calibration Receipt AND ChampionGrid above the 1440x900 fold", async ({
+  test("13. renders #1 Call with best-reply read + Calibration Receipt AND ChampionGrid above the 1440x900 fold", async ({
     strictPage: page,
   }) => {
     await gotoWorkspace(page, "draft");
@@ -21,8 +21,8 @@ test.describe("Live Draft Cockpit — 20-Turn Simulation, Undo/Redo, Branches, D
     expect(lockBox).not.toBeNull();
     expect(lockBox!.y).toBeLessThan(900);
 
-    // 2-Ply read and empirical calibration receipt must render inside AiCallCard
-    await expect(page.locator("main")).toContainText("2-Ply");
+    // Best-reply read and empirical calibration receipt must render inside AiCallCard
+    await expect(page.getByTestId("best-reply-slot")).toContainText("After their best reply");
     await expect(page.locator("main")).toContainText(/2026 Backtest|Top-5|Hit/i);
 
     // ChampionGrid search input and All (173) filter bar must appear above the 900px desktop fold
@@ -66,7 +66,15 @@ test.describe("Live Draft Cockpit — 20-Turn Simulation, Undo/Redo, Branches, D
     }
 
     await expect(page.locator("main")).toContainText("Game 1 · 20/20");
-    await expect(page.locator("main")).toContainText(/Draft Complete|5-Axis|Win Condition/i);
+    await expect(page.locator("main")).toContainText(/Win Condition/i);
+
+    // One verdict, three rows; everything else waits behind Details.
+    const card = page.getByTestId("draft-verdict-card");
+    await expect(card.getByTestId("verdict-win-condition")).toBeVisible();
+    await expect(card.getByTestId("verdict-first-job")).toBeVisible();
+    await expect(card.getByTestId("verdict-details")).not.toHaveAttribute("open");
+    await card.getByTestId("verdict-details").locator("summary").click();
+    await expect(card.getByTestId("verdict-details")).toContainText(/5v5 synergy/i);
   });
 
   test("16. transitions Game 1 -> Game 2 locking all 10 Game 1 picks under Hard Fearless rules", async ({
@@ -162,7 +170,7 @@ test.describe("Live Draft Cockpit — 20-Turn Simulation, Undo/Redo, Branches, D
     }
   });
 
-  test("20. displays B=24 Block-Bootstrap 90% CI inside Scoreboard Win Projection popover", async ({
+  test("20. shows the 90% range in the Win Projection popover and its B=24 method in Proof details", async ({
     strictPage: page,
   }) => {
     await gotoWorkspace(page, "draft");
@@ -172,29 +180,70 @@ test.describe("Live Draft Cockpit — 20-Turn Simulation, Undo/Redo, Branches, D
 
     const pop = page.getByRole("dialog", { name: "Win Projection Breakdown" });
     await expect(pop).toBeVisible();
-    await expect(pop).toContainText("B=24 Block-Bootstrap 90% CI");
     await expect(pop).toContainText("P(A)+P(B)=100%");
     await expect(pop).toContainText(/\d+\.\d+%–\d+\.\d+%/);
+
+    // The method label left the coach screens; judges find it one click away in Proof.
+    await gotoWorkspace(page, "proof");
+    await page.getByText(/Statistical audit details/i).first().click();
+    const tech = page.getByTestId("proof-tech-evidence");
+    await expect(tech).toContainText("B=24 Block-Bootstrap 90% CI");
+    await expect(tech).toContainText("40/40");
+    await expect(tech).toContainText("MaxSymErr=0");
   });
 
-  test("30. toggles Stage Focus mode collapsing secondary scoreboard row to 1 compact line and restores cleanly", async ({
+  test("30. Stage Focus leaves only turn bar, call, rosters and grid, and restores open panels on exit", async ({
     strictPage: page,
   }) => {
     await gotoWorkspace(page, "draft");
+    await lockTopCall(page);
 
-    const toggleBtn = page.getByTestId("stage-focus-toggle");
-    await expect(toggleBtn).toBeVisible();
-    await expect(toggleBtn).toHaveAttribute("aria-pressed", "false");
-    await expect(page.locator('[data-tour="draft-opp-next"]')).toBeVisible();
+    // Leave a panel open with half-typed text, so exit can prove nothing was lost.
+    await page.getByRole("button", { name: /Draft Strategy/i }).first().click();
+    const hidden = [
+      page.locator('[data-tour="draft-opp-next"]'),
+      page.getByTestId("draft-20-slot-timeline"),
+      page.getByTestId("live-tactical-dock"),
+      page.getByRole("button", { name: /AI Opponent/i }).first(),
+      page.getByRole("button", { name: /Draft Strategy/i }).first(),
+    ];
+    for (const el of hidden) await expect(el).toBeVisible();
+    const pageText = () => page.locator("main").innerText();
+    const before = (await pageText()).split("\n").length;
 
-    await toggleBtn.click();
-    await expect(toggleBtn).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByTestId("stage-focus-summary")).toBeVisible();
-    await expect(page.locator('[data-tour="draft-opp-next"]')).toBeHidden();
+    await page.getByTestId("stage-focus-toggle").click();
+    const bar = page.getByTestId("stage-focus-bar");
+    await expect(bar).toContainText("Game 1 · 1/20");
+    await expect(bar).toContainText(/Win% \d+%/);
+    await expect(page.getByTestId("stage-focus-turn")).toContainText("2nd-pick team, ban 1");
+    await expect(page.locator('[data-tour="draft-ai-call"]')).toBeVisible();
+    await expect(page.locator("#draft-champion-grid")).toBeVisible();
+    await expect(page.getByTestId("roster-player-btn-our-mid")).toBeVisible();
+    await expect(page.getByTestId("roster-player-btn-opp-mid")).toBeVisible();
+    for (const el of hidden) await expect(el).toBeHidden();
+    expect((await pageText()).split("\n").length).toBeLessThan(before);
 
-    await toggleBtn.click();
-    await expect(toggleBtn).toHaveAttribute("aria-pressed", "false");
-    await expect(page.locator('[data-tour="draft-opp-next"]')).toBeVisible();
+    // Drafting and Undo work without leaving Focus.
+    await lockTopCall(page);
+    await expect(bar).toContainText("2/20");
+    await bar.getByRole("button", { name: /Undo/i }).click();
+    await expect(bar).toContainText("1/20");
+
+    await page.getByTestId("stage-focus-exit").click();
+    await expect(bar).toBeHidden();
+    for (const el of hidden) await expect(el).toBeVisible();
+    expect((await pageText()).split("\n").length).toBeGreaterThanOrEqual(before - 1);
+  });
+
+  test("call card keeps one height on every turn of a full draft", async ({ strictPage: page }) => {
+    await gotoWorkspace(page, "draft");
+    const card = page.locator('[data-tour="draft-ai-call"]');
+    const heights: number[] = [];
+    for (let turn = 0; turn < 20; turn++) {
+      heights.push((await card.boundingBox())!.height);
+      await lockTopCall(page);
+    }
+    expect(Math.max(...heights) - Math.min(...heights), heights.join(", ")).toBeLessThanOrEqual(2);
   });
 
   test("31. aligns opponent SP B1 #1 Call with Scoreboard Enemy Next Move (0 self-protect contradictions) and enforces Dark Mode badge/button contrast", async ({
@@ -325,7 +374,7 @@ test.describe("Live Draft Cockpit — 20-Turn Simulation, Undo/Redo, Branches, D
     await expect(page.locator("main")).toContainText("Game 1 · 13/20");
 
     // On our Phase-2 Ban turn against 3-AD Ambessa/Vi/Varus, Comp Deny tag must surface on an open-lane AP threat
-    await expect(page.locator("main")).toContainText("Comp Deny");
+    await expect(page.locator("main")).toContainText("Breaks their comp");
   });
 
   test("38. surfaces Live Macro Strip, stable Patch-order grid coordinates, and live Hover Win% delta", async ({
@@ -544,10 +593,14 @@ test.describe("Live Draft Cockpit — 20-Turn Simulation, Undo/Redo, Branches, D
 
     // 2. Switch to Red Side + 1st Pick (2026 First Selection decoupled!) -> Timeline reflects 1st Pick: Red
     await page.getByRole("button", { name: "Blue", exact: true }).first().click();
-    await expect(page.getByTestId("timeline-order-readout")).toContainText("1st Pick: Red");
+    await expect(page.getByRole("button", { name: "Red", exact: true }).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: /^1st Pick/ }).first()).toBeVisible();
+    // Turn 1 stays ours and turns red on the timeline.
+    await expect(page.getByTestId("timeline-slot-1")).toHaveAttribute("title", /\(Red/);
 
     // 3. Run Full-AD Tankless stress test (Jayce/Graves/Zed/Caitlyn/Pyke) vs balanced opponent
-    const winPillBefore = await page.getByTestId("dock-summary-win-pill").innerText();
+    const winPill = page.getByTestId("dock-summary-win-pill");
+    const pctBefore = Number(await winPill.getAttribute("data-win-exact"));
     const searchInput = page.locator("#champion-grid-search");
     const lockNamed = async (name: string) => {
       await searchInput.fill(name);
@@ -576,14 +629,16 @@ test.describe("Live Draft Cockpit — 20-Turn Simulation, Undo/Redo, Branches, D
     await lockNamed("Rell"); // Opp P5
 
     await expect(page.locator("main")).toContainText("Game 1 · 20/20");
-    // Always-visible Tactical Dock surfaces red Full-AD / Tankless warning pills & visible Win% drop!
-    const redFlagPills = page.getByTestId("dock-red-flag-pill");
-    await expect(redFlagPills.first()).toBeVisible();
-    const redFlagText = (await page.getByTestId("live-tactical-dock").innerText());
-    expect(redFlagText).toMatch(/Full AD|100% AD|Frontline|Tankless/i);
-    const winPillAfter = await page.getByTestId("dock-summary-win-pill").innerText();
-    const pctBefore = Number(winPillBefore.match(/Win%\s*(\d+\.\d+)/)?.[1] ?? "50");
-    const pctAfter = Number(winPillAfter.match(/Win%\s*(\d+\.\d+)/)?.[1] ?? "50");
+    // The verdict names the Full-AD / tankless comp once, and nothing else on the page repeats it.
+    const risk = page.getByTestId("verdict-biggest-risk");
+    await expect(risk).toContainText(/SEVERE|HIGH/);
+    await expect(risk).toContainText(/AD|Frontline|Tank|AP/i);
+    await expect(page.getByTestId("dock-red-flag-pill")).toHaveCount(0);
+    const riskText = (await risk.locator("dd").innerText()).replace(/^[A-Z]+: /, "").trim();
+    const mainText = await page.locator("main").innerText();
+    expect(mainText.split(riskText).length - 1, riskText).toBe(1);
+    const pctAfter = Number(await winPill.getAttribute("data-win-exact"));
+    expect(pctBefore).toBeGreaterThan(0);
     expect(pctAfter).toBeLessThan(pctBefore);
 
     // 4. Advance Game 1 -> Game 2 and click Game 1 tab to inspect completed Game 1, then return to Game 2

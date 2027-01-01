@@ -174,10 +174,10 @@ export function MethodologyDrawer({
         {/* Header */}
         <div className="flex items-start justify-between gap-4 border-b border-white/[0.08] px-6 py-4">
           <div>
-            <div className="flex flex-wrap items-center gap-2 font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#38BDF8]">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[12px] uppercase tracking-[0.12em] text-[#38BDF8]">
               <ShieldCheck className="h-3.5 w-3.5" />
               <span>{formatModelVersionBadge(model.model_version)}</span>
-              <span className="rounded border border-[#10B981]/35 bg-[#10B981]/10 px-1.5 py-0.5 text-[9.5px] text-[#6EE7B7]">
+              <span className="rounded border border-[#10B981]/35 bg-[#10B981]/10 px-1.5 py-0.5 text-[12px] text-[#6EE7B7]">
                 {t(locale, "symmetry_verified_badge")}
               </span>
             </div>
@@ -211,7 +211,7 @@ export function MethodologyDrawer({
                 </p>
               </div>
               <div className="rounded-lg border border-[#38BDF8]/35 bg-[#38BDF8]/10 px-3 py-1.5 text-right font-mono">
-                <div className="text-[10px] uppercase text-[#38BDF8]">d-Rift Top-5</div>
+                <div className="text-[12px] uppercase text-[#38BDF8]">d-Rift Top-5</div>
                 <div className="text-[20px] font-bold text-[#7DD3FC]">
                   {(na.draftedge_full.top5 * 100).toFixed(2)}%
                 </div>
@@ -225,10 +225,10 @@ export function MethodologyDrawer({
                   <XAxis
                     type="number"
                     domain={[0, 70]}
-                    tick={{ fill: "#8E8E99", fontSize: 10.5 }}
+                    tick={{ fill: "#8E8E99", fontSize: 12 }}
                     tickFormatter={(v) => `${v}%`}
                   />
-                  <YAxis type="category" dataKey="name" width={128} tick={{ fill: "#E4E4E7", fontSize: 10.5 }} />
+                  <YAxis type="category" dataKey="name" width={128} tick={{ fill: "#E4E4E7", fontSize: 12 }} />
                   <Tooltip
                     cursor={{ fill: "rgba(255,255,255,0.03)" }}
                     contentStyle={{
@@ -251,13 +251,13 @@ export function MethodologyDrawer({
             </div>
 
             <div className="mb-1.5 flex items-center justify-end sm:hidden">
-              <span className="inline-flex items-center rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[9.5px] text-[#94A3B8]">
+              <span className="inline-flex items-center rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[12px] text-[#94A3B8]">
                 Swipe table horizontally →
               </span>
             </div>
             <div className="overflow-x-auto -mx-1 px-1">
-              <table className="min-w-[560px] w-full text-left font-mono text-[11.5px] tabular-nums">
-                <thead className="border-b border-white/10 text-[10px] uppercase text-[#8E8E99]">
+              <table className="min-w-[560px] w-full text-left font-mono text-[12px] tabular-nums">
+                <thead className="border-b border-white/10 text-[12px] uppercase text-[#8E8E99]">
                   <tr>
                     <th className="py-2 pr-3">Policy</th>
                     <th className="py-2 px-2">Top-1</th>
@@ -287,7 +287,7 @@ export function MethodologyDrawer({
                       <td className="py-2 px-2">{(m.top3 * 100).toFixed(1)}%</td>
                       <td className={`py-2 px-2 whitespace-nowrap ${hi ? "font-semibold text-[#7DD3FC]" : ""}`}>
                         {(m.top5 * 100).toFixed(2)}%{" "}
-                        <span className="ml-1 text-[10px] text-[#71717A]">
+                        <span className="ml-1 text-[12px] text-[#71717A]">
                           [{(m.top5_ci95[0] * 100).toFixed(1)}–{(m.top5_ci95[1] * 100).toFixed(1)}%]
                         </span>
                       </td>
@@ -312,36 +312,36 @@ export function MethodologyDrawer({
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-4">
               <div className="luxury-card rounded-lg p-3">
-                <div className="font-mono text-[10px] uppercase text-[#8E8E99]">50% Coinflip</div>
+                <div className="font-mono text-[12px] uppercase text-[#8E8E99]">50% Coinflip</div>
                 <div className="mt-1 font-mono text-[16px] text-[#A1A1AA]">{out.coinflip_50_logloss.toFixed(4)}</div>
-                <div className="font-mono text-[10px] text-[#71717A]">Brier {out.coinflip_50_brier.toFixed(4)}</div>
+                <div className="font-mono text-[12px] text-[#71717A]">Brier {out.coinflip_50_brier.toFixed(4)}</div>
               </div>
               <div className="luxury-card rounded-lg p-3">
-                <div className="font-mono text-[10px] uppercase text-[#8E8E99]">Map-Side Only</div>
+                <div className="font-mono text-[12px] uppercase text-[#8E8E99]">Map-Side Only</div>
                 <div className="mt-1 font-mono text-[16px] text-[#A1A1AA]">{out.map_side_only_logloss.toFixed(4)}</div>
-                <div className="font-mono text-[10px] text-[#71717A]">Brier {out.map_side_only_brier.toFixed(4)}</div>
+                <div className="font-mono text-[12px] text-[#71717A]">Brier {out.map_side_only_brier.toFixed(4)}</div>
               </div>
               <div className="luxury-card rounded-lg p-3">
-                <div className="font-mono text-[10px] uppercase text-[#8E8E99]">Elo + Side/Order</div>
+                <div className="font-mono text-[12px] uppercase text-[#8E8E99]">Elo + Side/Order</div>
                 <div className="mt-1 font-mono text-[16px] text-[#7DD3FC]">
                   {out.elo_plus_first_selection_logloss.toFixed(4)}
                 </div>
-                <div className="font-mono text-[10px] text-[#71717A]">
+                <div className="font-mono text-[12px] text-[#71717A]">
                   Brier {out.elo_plus_first_selection_brier.toFixed(4)}
                 </div>
               </div>
               <div className="rounded-lg border border-[#38BDF8]/35 bg-[#38BDF8]/[0.08] p-3">
-                <div className="font-mono text-[10px] uppercase text-[#38BDF8]">d-Rift Full</div>
+                <div className="font-mono text-[12px] uppercase text-[#38BDF8]">d-Rift Full</div>
                 <div className="mt-1 font-mono text-[16px] font-bold text-[#7DD3FC]">
                   {out.draftedge_full_logloss.toFixed(4)}
                 </div>
-                <div className="font-mono text-[10px] text-[#6EE7B7]">
+                <div className="font-mono text-[12px] text-[#6EE7B7]">
                   Brier {out.draftedge_full_brier.toFixed(4)} · Acc {(out.draftedge_holdout_accuracy * 100).toFixed(1)}%
                 </div>
               </div>
             </div>
 
-            <div className="mb-3 flex flex-wrap gap-1.5 font-mono text-[10.5px]">
+            <div className="mb-3 flex flex-wrap gap-1.5 font-mono text-[12px]">
               <span className="rounded border border-white/10 bg-white/[0.03] px-2 py-0.5 text-[#A1A1AA]">
                 intercept = 0.0000
               </span>
@@ -365,7 +365,7 @@ export function MethodologyDrawer({
                 );
               })}
             </div>
-            <p className="text-[11.5px] leading-relaxed text-[#8E8E99]">
+            <p className="text-[12px] leading-relaxed text-[#8E8E99]">
               {humanizeMethodologyText(out.note_collinearity)} ·{" "}
               <strong className="font-mono text-[#6EE7B7]">
                 Monotonicity:{" "}
@@ -425,11 +425,11 @@ export function MethodologyDrawer({
                 ] as const
               ).map(([lbl, cell, cls]) => (
                 <div key={lbl} className="luxury-card rounded-lg p-3">
-                  <div className="text-[10px] uppercase text-[#8E8E99]">{lbl}</div>
+                  <div className="text-[12px] uppercase text-[#8E8E99]">{lbl}</div>
                   <div className={`mt-1 text-[18px] font-semibold ${cls}`}>
                     {(cell.wr * 100).toFixed(1)}%
                   </div>
-                  <div className="text-[10px] text-[#71717A]">
+                  <div className="text-[12px] text-[#71717A]">
                     {cell.wins}–{cell.games - cell.wins} (n={cell.games})
                   </div>
                 </div>
@@ -448,33 +448,33 @@ export function MethodologyDrawer({
                 4. GRID Feed Hygiene & Season 16 Telemetry Verification
               </h3>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 font-mono text-[11.5px]">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 font-mono text-[12px]">
               <div className="luxury-card rounded-lg p-3">
-                <div className="text-[10px] text-[#8E8E99]">Series Feeds Parsed</div>
+                <div className="text-[12px] text-[#8E8E99]">Series Feeds Parsed</div>
                 <div className="mt-0.5 text-[16px] text-[#F6F5F1]">{hygiene.total_series_files}</div>
               </div>
               <div className="luxury-card rounded-lg p-3">
-                <div className="text-[10px] text-[#8E8E99]">Valid Finished Games</div>
+                <div className="text-[12px] text-[#8E8E99]">Valid Finished Games</div>
                 <div className="mt-0.5 text-[16px] text-[#F6F5F1]">{fmtInt(hygiene.valid_finished_games, locale)}</div>
               </div>
               <div className="luxury-card rounded-lg p-3">
-                <div className="text-[10px] text-[#8E8E99]">Clean 20-Action Drafts</div>
+                <div className="text-[12px] text-[#8E8E99]">Clean 20-Action Drafts</div>
                 <div className="mt-0.5 text-[16px] text-[#34D399]">
                   {fmtInt(hygiene.clean_20_action_draft_games, locale)}
                 </div>
               </div>
               <div className="luxury-card rounded-lg p-3">
-                <div className="text-[10px] text-[#8E8E99]">GD@14m Clock Sync Delta</div>
+                <div className="text-[12px] text-[#8E8E99]">GD@14m Clock Sync Delta</div>
                 <div className="mt-0.5 text-[16px] text-[#34D399]">
                   ±{hygiene.median_gd14_clock_delta_sec ?? 0}s
                 </div>
               </div>
               <div className="luxury-card rounded-lg p-3">
-                <div className="text-[10px] text-[#8E8E99]">6-Player Sides Filtered</div>
+                <div className="text-[12px] text-[#8E8E99]">6-Player Sides Filtered</div>
                 <div className="mt-0.5 text-[16px] text-[#7DD3FC]">{hygiene.six_player_roster_filtered_sides}</div>
               </div>
               <div className="luxury-card rounded-lg p-3">
-                <div className="text-[10px] text-[#8E8E99]">2026 Red+FP Adoption</div>
+                <div className="text-[12px] text-[#8E8E99]">2026 Red+FP Adoption</div>
                 <div className="mt-0.5 text-[16px] text-[#7DD3FC]">
                   {(hygiene.red_side_first_pick_rate_2026 * 100).toFixed(1)}%
                 </div>
@@ -517,7 +517,7 @@ export function MethodologyDrawer({
                 </div>
                 <ul className="list-disc pl-4 space-y-1 text-[#D4D4D8]">
                   <li>
-                    2-Ply Context-Aware AI Opponent (open-role gate, setup-ban read, live 2v2 breaker, minimax)
+                    Context-aware AI opponent, looks one reply ahead (open-role gate, setup-ban read, live 2v2 breaker, minimax)
                   </li>
                   <li>
                     Custom Meta ↔ Comfort overrides (≠50%: WR quality & stale-patch damping) and the Structural Risk coach rule (0-frontline, 4+ AD/AP, or unproven off-role comps). It is shown beside Win% and orders suggestions; it never changes Win% or its band.
@@ -525,7 +525,7 @@ export function MethodologyDrawer({
                 </ul>
               </div>
             </div>
-            <p className="text-[11.5px] text-[#8E8E99] leading-relaxed">
+            <p className="text-[12px] text-[#8E8E99] leading-relaxed">
               Dataset Scope: The official GRID hackathon starter corpus (1,697 valid LoL games) covers LCS / Americas (2025–2026), LEC / EMEA (2025–2026), and LCK (2025); LPL and international events (MSI/Worlds) are not part of the starter corpus.
             </p>
           </section>

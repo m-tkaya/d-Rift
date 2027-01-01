@@ -1120,7 +1120,7 @@ export function advise2026FirstSelection(params: {
 
   const floorNote = (cid: RoFsCoreChoiceId) =>
     minimaxCore
-      ? ` · Minimax floor ${(minimaxCore.branchFloors[cid].floorProb * 100).toFixed(1)}%`
+      ? ` · Worst-case Win% ${(minimaxCore.branchFloors[cid].floorProb * 100).toFixed(1)}%`
       : "";
 
   const options: FirstSelectionRecommendation["options"] = [

@@ -49,7 +49,7 @@ export default function GlobalError({
         </p>
         {showDetail && (
           <div
-            className="rounded-lg border px-3 py-2 font-mono text-[11px] break-words"
+            className="rounded-lg border px-3 py-2 font-mono text-[12px] break-words"
             style={{
               backgroundColor: "var(--bg-raised, #F8F9FB)",
               borderColor: "var(--border-subtle, #E2E5EC)",

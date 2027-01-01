@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeftRight,
+  Pencil,
   ArrowRight,
   Ban,
   Bot,
@@ -128,7 +129,6 @@ interface PrepBriefProps {
   showcaseSeries: ShowcaseSeries[];
   patchIntel: PatchIntelBundle;
   model: DraftModelBundle;
-  top5Pct?: string;
   locale: Locale;
 }
 
@@ -206,7 +206,6 @@ export function PrepBrief({
   showcaseSeries,
   patchIntel,
   model,
-  top5Pct,
   locale,
 }: PrepBriefProps) {
   const [noteInput, setNoteInput] = useState("");
@@ -441,14 +440,14 @@ export function PrepBrief({
                         onSelectOppTeam(m.b);
                       }
                     }}
-                    className={`tactical-btn inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] cursor-pointer ${
+                    className={`tactical-btn inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[12px] cursor-pointer ${
                       isSelected
                         ? "border-[#0B0F17] bg-[#0B0F17] text-white font-semibold"
                         : "border-[#E4E7EC] bg-[#F8F9FA] text-[#344054] font-medium hover:border-[#CBD5E1] hover:bg-white hover:text-[#0B0F17]"
                     }`}
                   >
                     <span>{m.label}</span>
-                    <span className={`text-[9.5px] ${isSelected ? "text-[#7DD3FC] font-semibold" : "text-[#667085]"}`}>
+                    <span className={`text-[12px] ${isSelected ? "text-[#7DD3FC] font-semibold" : "text-[#667085]"}`}>
                       {m.tag}
                     </span>
                   </button>
@@ -457,16 +456,6 @@ export function PrepBrief({
             </div>
 
             <div className="flex items-center gap-1.5">
-              {top5Pct && (
-                <button
-                  type="button"
-                  onClick={() => onNavigate("proof")}
-                  title={`Strict 2026 holdout: predicts next pro pick/ban inside Top 5 calls ${top5Pct}% of the time across 1,697 official GRID matches.`}
-                  className="hidden md:inline-flex items-center gap-1.5 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#047857] hover:bg-[#D1FAE5] tabular-nums cursor-pointer"
-                >
-                  <span>{top5Pct}% Top-5 · 1,697 GRID Games</span>
-                </button>
-              )}
               <button
                 type="button"
                 onClick={() =>
@@ -476,7 +465,7 @@ export function PrepBrief({
                       : { mode: "patch", patch: patchIntel.latest_patch }
                   )
                 }
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10.5px] font-semibold cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[12px] font-semibold cursor-pointer ${
                   !ourTeam.has_2026 && !oppTeam.has_2026
                     ? "bg-[#FFFBEB] border-[#FDE68A] text-[#B45309] hover:bg-[#FEF3C7]"
                     : "bg-[#F3F5F8] border-[#E4E7EC] text-[#344054] hover:border-[#CBD5E1] hover:text-[#0B0F17]"
@@ -524,11 +513,11 @@ export function PrepBrief({
                 </h1>
                 <span
                   data-testid="prep-format-badge"
-                  className="inline-flex items-center rounded-md border border-[#BAE6FD] bg-[#F0F9FF] px-2 py-0.5 font-mono text-[10px] font-bold text-[#0369A1]"
+                  className="inline-flex items-center rounded-md border border-[#BAE6FD] bg-[#F0F9FF] px-2 py-0.5 font-mono text-[12px] font-bold text-[#0369A1]"
                 >
                   {formatBadgeLabel}
                 </span>
-                <span className="hidden xl:inline-flex items-center gap-2 text-[11.5px] text-[#667085] tabular-nums">
+                <span className="hidden xl:inline-flex items-center gap-2 text-[12px] text-[#667085] tabular-nums">
                   <span>
                     <Term id="elo" locale={locale}>Elo</Term>{" "}
                     <strong className="text-[#0B0F17]">{Math.round(ourTeam.elo)}</strong>–
@@ -555,7 +544,7 @@ export function PrepBrief({
                   className="text-[12.5px] font-medium text-[#344054] leading-snug max-w-[82ch]"
                 >
                   <span
-                    className={`mr-1.5 rounded px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-wider ${
+                    className={`mr-1.5 rounded px-1.5 py-0.5 font-mono text-[12px] font-bold uppercase tracking-wider ${
                       isSelfScout
                         ? "bg-[#FFFBEB] border border-[#FDE68A] text-[#B45309]"
                         : "bg-[#0B0F17] text-white"
@@ -574,15 +563,27 @@ export function PrepBrief({
                 onClick={onSwapTeams}
                 aria-label={t(locale, "swap_teams")}
                 title={t(locale, "swap_teams")}
-                className="tactical-btn inline-flex items-center gap-1 rounded-xl border border-[#E4E7EC] bg-[#F8F9FA] px-2.5 py-1.5 text-[11.5px] font-semibold text-[#344054] hover:border-[#CBD5E1] hover:text-[#0B0F17] cursor-pointer"
+                className="tactical-btn inline-flex items-center gap-1 rounded-xl border border-[#E4E7EC] bg-[#F8F9FA] px-2.5 py-1.5 text-[12px] font-semibold text-[#344054] hover:border-[#CBD5E1] hover:text-[#0B0F17] cursor-pointer"
               >
                 <ArrowLeftRight className="h-3.5 w-3.5 text-[#0284C7]" />
                 <span className="hidden sm:inline">Swap</span>
               </button>
+              {onOpenPlayerPool && (
+                <button
+                  type="button"
+                  data-testid="prep-edit-pools"
+                  onClick={() => onOpenPlayerPool("our", "top")}
+                  title="Edit our champion pools: core, scrim and veto picks"
+                  className="tactical-btn inline-flex items-center gap-1 rounded-xl border border-[#E4E7EC] bg-[#F8F9FA] px-2.5 py-1.5 text-[12px] font-semibold text-[#344054] hover:border-[#CBD5E1] hover:text-[#0B0F17] cursor-pointer"
+                >
+                  <Pencil className="h-3.5 w-3.5 text-[#0284C7]" />
+                  Edit pools
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleCopyBrief}
-                className="tactical-btn inline-flex items-center gap-1 rounded-xl border border-[#E4E7EC] bg-[#F8F9FA] px-2.5 py-1.5 text-[11.5px] font-semibold text-[#344054] hover:border-[#CBD5E1] hover:text-[#0B0F17] cursor-pointer"
+                className="tactical-btn inline-flex items-center gap-1 rounded-xl border border-[#E4E7EC] bg-[#F8F9FA] px-2.5 py-1.5 text-[12px] font-semibold text-[#344054] hover:border-[#CBD5E1] hover:text-[#0B0F17] cursor-pointer"
               >
                 <ClipboardCopy className="h-3.5 w-3.5 text-[#0284C7]" />
                 <span className="hidden sm:inline">{t(locale, "prep_cta_copy")}</span>
@@ -593,7 +594,7 @@ export function PrepBrief({
                 onClick={onPrintStageSheet}
                 aria-label={t(locale, "whiteboard_btn")}
                 title={t(locale, "whiteboard_btn")}
-                className="scroll-mt-24 tactical-btn inline-flex items-center gap-1 rounded-xl border border-[#E4E7EC] bg-[#F8F9FA] px-2.5 py-1.5 text-[11.5px] font-semibold text-[#344054] hover:border-[#CBD5E1] hover:text-[#0B0F17] cursor-pointer"
+                className="scroll-mt-24 tactical-btn inline-flex items-center gap-1 rounded-xl border border-[#E4E7EC] bg-[#F8F9FA] px-2.5 py-1.5 text-[12px] font-semibold text-[#344054] hover:border-[#CBD5E1] hover:text-[#0B0F17] cursor-pointer"
               >
                 <Printer className="h-3.5 w-3.5 text-[#475569]" />
                 <span className="hidden sm:inline">Stage Sheet</span>
@@ -654,7 +655,7 @@ export function PrepBrief({
               <h2 className="font-display text-[16px] font-extrabold tracking-[-0.02em] text-[#0B0F17]">
                 {t(locale, "prep_gameplan_title")}
               </h2>
-              <span className="rounded-md border border-[#E4E7EC] bg-[#F3F5F8] px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-[#344054]">
+              <span className="rounded-md border border-[#E4E7EC] bg-[#F3F5F8] px-1.5 py-0.5 font-mono text-[12px] font-bold text-[#344054]">
                 {isBo1 ? "Bo1 · 1 Game" : isBo3 ? "Bo3 · 3 Games" : "Bo5 · 5 Games"}
               </span>
             </div>
@@ -662,7 +663,7 @@ export function PrepBrief({
             <div
               role="group"
               aria-label="Brief perspective"
-              className="inline-flex items-center rounded-lg border border-[#E2E5EC] bg-[#EEF0F4] p-0.5 text-[11px]"
+              className="inline-flex items-center rounded-lg border border-[#E2E5EC] bg-[#EEF0F4] p-0.5 text-[12px]"
             >
               <button
                 type="button"
@@ -691,7 +692,7 @@ export function PrepBrief({
           </div>
 
           {isSelfScout && (
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#FDE68A] bg-[#FFFBEB] px-4 py-2 sm:px-5 text-[11.5px]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#FDE68A] bg-[#FFFBEB] px-4 py-2 sm:px-5 text-[12px]">
               <div className="flex items-center gap-1.5 min-w-0 text-[#92400E]">
                 <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[#D97706]" />
                 <span>
@@ -702,7 +703,7 @@ export function PrepBrief({
               <button
                 type="button"
                 onClick={() => setBriefPerspective("attack")}
-                className="tactical-btn shrink-0 rounded-lg border border-[#F59E0B] bg-white px-2 py-0.5 text-[11px] font-bold text-[#92400E] hover:bg-[#FEF3C7] cursor-pointer"
+                className="tactical-btn shrink-0 rounded-lg border border-[#F59E0B] bg-white px-2 py-0.5 text-[12px] font-bold text-[#92400E] hover:bg-[#FEF3C7] cursor-pointer"
               >
                 {t(locale, "brief_return_attack")}
               </button>
@@ -710,7 +711,7 @@ export function PrepBrief({
           )}
 
           {!isSelfScout && scrimBriefSummary && oppScrimIntel.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DDD6FE] bg-[#F5F3FF] px-4 py-2 sm:px-5 text-[11.5px]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DDD6FE] bg-[#F5F3FF] px-4 py-2 sm:px-5 text-[12px]">
               <div className="flex items-center gap-2 min-w-0">
                 <Radar className="h-3.5 w-3.5 shrink-0 text-[#7C3AED]" />
                 <span className="font-bold text-[#5B21B6] truncate">{scrimBriefSummary.headline}</span>
@@ -718,7 +719,7 @@ export function PrepBrief({
               <button
                 type="button"
                 onClick={() => onNavigate("draft")}
-                className="text-[11px] font-bold text-[#6D28D9] hover:underline cursor-pointer shrink-0"
+                className="text-[12px] font-bold text-[#6D28D9] hover:underline cursor-pointer shrink-0"
               >
                 Test in Live Draft →
               </button>
@@ -749,7 +750,7 @@ export function PrepBrief({
                     <div className="flex items-start gap-2.5 min-w-0 flex-1">
                       <div className="flex flex-col items-start gap-1 shrink-0 w-[92px]">
                         <span
-                          className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold tracking-wide ${style.pillCls}`}
+                          className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[12px] font-bold tracking-wide ${style.pillCls}`}
                         >
                           <Icon className={`h-3 w-3 shrink-0 ${style.iconCls}`} />
                           <span>{item.tag}</span>
@@ -795,7 +796,7 @@ export function PrepBrief({
                         <h3 className="text-[13px] font-bold text-[#0B0F17] leading-snug">
                           {item.headline}
                         </h3>
-                        <p className="mt-0.5 text-[11.5px] text-[#475467] leading-[1.38]">
+                        <p className="mt-0.5 text-[12px] text-[#475467] leading-[1.38]">
                           {item.detail}
                         </p>
                       </div>
@@ -808,7 +809,7 @@ export function PrepBrief({
                           data-tour={idx === 0 ? "prep-evidence-chip" : undefined}
                           onClick={() => handleOpenEvidence(item)}
                           title={`${item.evidence.label}${wilsonRange ? ` · 90% CI ${wilsonRange}` : ""} — ${t(locale, "click_for_evidence")}`}
-                          className="tactical-btn inline-flex items-center gap-1 rounded-md border border-[#CBD5E1] bg-[#F8F9FB] px-2 py-0.5 text-[10.5px] font-semibold text-[#0F172A] hover:border-[#0284C7] hover:bg-[#F0F9FF] cursor-pointer tabular-nums"
+                          className="tactical-btn inline-flex items-center gap-1 rounded-md border border-[#CBD5E1] bg-[#F8F9FB] px-2 py-0.5 text-[12px] font-semibold text-[#0F172A] hover:border-[#0284C7] hover:bg-[#F0F9FF] cursor-pointer tabular-nums"
                         >
                           <FileSearch className="h-3 w-3 text-[#0284C7]" />
                           <span>{item.evidence.label}</span>
@@ -835,7 +836,7 @@ export function PrepBrief({
                             focusSide: isSelfScout || item.kind === "protect" ? "our" : "opp",
                           });
                         }}
-                        className="text-[11px] font-semibold text-[#0284C7] hover:text-[#0369A1] hover:underline cursor-pointer"
+                        className="text-[12px] font-semibold text-[#0284C7] hover:text-[#0369A1] hover:underline cursor-pointer"
                       >
                         {drillLabel}
                       </button>
@@ -845,7 +846,7 @@ export function PrepBrief({
                   {/* Backups strip for BAN row — aligned strictly with red = danger (>=55% WR), green = favorable (<45% WR) */}
                   {item.kind === "ban" && item.fallbacks && item.fallbacks.length > 0 && (
                     <div className="pl-[102px] flex flex-wrap items-center gap-1.5">
-                      <span className="font-mono text-[10px] font-semibold uppercase tracking-wide text-[#64748B]">
+                      <span className="font-mono text-[12px] font-semibold uppercase tracking-wide text-[#64748B]">
                         Backups if {item.fallbacks[0].forChampion} banned:
                       </span>
                       {item.fallbacks.slice(0, 3).map((fb) => {
@@ -871,7 +872,7 @@ export function PrepBrief({
                               })
                             }
                             title={`Played by ${fb.playerName} (${fb.wins}W–${losses}L, ${wrPct}% WR) when ${fb.forChampion} was denied — click for film`}
-                            className={`tactical-btn inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10.5px] font-semibold cursor-pointer tabular-nums ${badgeCls}`}
+                            className={`tactical-btn inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[12px] font-semibold cursor-pointer tabular-nums ${badgeCls}`}
                           >
                             <ChampAvatar
                               name={fb.champion}
@@ -880,7 +881,7 @@ export function PrepBrief({
                               className="!h-3.5 !w-3.5"
                             />
                             <span>{fb.champion}</span>
-                            <span className="font-mono text-[9.5px] opacity-85">
+                            <span className="font-mono text-[12px]">
                               {fb.wins}–{losses} ({wrPct}%)
                             </span>
                           </button>
@@ -898,14 +899,14 @@ export function PrepBrief({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                 {matchupNotes.length === 0 ? (
-                  <span className="text-[11px] text-[#667085]">
+                  <span className="text-[12px] text-[#667085]">
                     Pre-match notes &amp; scrim reads sync straight to Stage Sheet &amp; Live Draft.
                   </span>
                 ) : (
                   matchupNotes.slice(0, 3).map((note) => (
                     <span
                       key={note.id}
-                      className="inline-flex items-center gap-1 rounded-md border border-[#BAE6FD] bg-[#F0F9FF] px-2 py-0.5 text-[11px] text-[#0B0F17]"
+                      className="inline-flex items-center gap-1 rounded-md border border-[#BAE6FD] bg-[#F0F9FF] px-2 py-0.5 text-[12px] text-[#0B0F17]"
                     >
                       <span className="font-bold text-[#0369A1]">{note.target}:</span>
                       <span className="truncate max-w-[220px]">{note.text}</span>
@@ -927,7 +928,7 @@ export function PrepBrief({
                   <button
                     type="button"
                     onClick={() => setScrimDrawerOpen((v) => !v)}
-                    className={`tactical-btn inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold cursor-pointer ${
+                    className={`tactical-btn inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[12px] font-semibold cursor-pointer ${
                       scrimDrawerOpen || oppScrimIntel.length > 0
                         ? "border-[#DDD6FE] bg-[#F5F3FF] text-[#6D28D9]"
                         : "border-[#CBD5E1] bg-white text-[#344054] hover:border-[#0284C7] hover:text-[#0284C7]"
@@ -940,7 +941,7 @@ export function PrepBrief({
                 <button
                   type="button"
                   onClick={() => setNoteFormOpen((v) => !v)}
-                  className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-[#CBD5E1] bg-white px-2 py-1 text-[11px] font-semibold text-[#344054] hover:border-[#0284C7] hover:text-[#0284C7] cursor-pointer"
+                  className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-[#CBD5E1] bg-white px-2 py-1 text-[12px] font-semibold text-[#344054] hover:border-[#0284C7] hover:text-[#0284C7] cursor-pointer"
                 >
                   <Plus className="h-3 w-3 text-[#0284C7]" />
                   <span>{noteFormOpen ? "Close" : t(locale, "prep_add_note")}</span>
@@ -963,7 +964,7 @@ export function PrepBrief({
                 <button
                   type="submit"
                   disabled={!noteInput.trim()}
-                  className="tactical-btn inline-flex items-center gap-1 rounded-lg bg-[#0284C7] px-3 py-1.5 text-[11.5px] font-bold text-white hover:bg-[#0369A1] disabled:opacity-40 cursor-pointer"
+                  className="tactical-btn inline-flex items-center gap-1 rounded-lg bg-[#0284C7] px-3 py-1.5 text-[12px] font-bold text-white hover:bg-[#0369A1] disabled:opacity-40 cursor-pointer"
                 >
                   <span>{t(locale, "prep_add_note")}</span>
                 </button>
@@ -1001,7 +1002,7 @@ export function PrepBrief({
                   0–14m GRID Macro · {macroFocusTeam.team_name}
                 </h2>
               </div>
-              <p className="text-[10.5px] text-[#667085]">
+              <p className="text-[12px] text-[#667085]">
                 Official x/y jungle pathing &amp; early kills ({macroFocusTeam.macro.games} GRID games ·{" "}
                 {macroFocusTeam.has_2026 === false ? "Season 15 · 2025 data" : "Season 16 · 2026 data"})
               </p>
@@ -1015,7 +1016,7 @@ export function PrepBrief({
                   focusSide: isSelfScout ? "our" : "opp",
                 })
               }
-              className="tactical-btn shrink-0 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-1 text-[11px] font-semibold text-[#047857] hover:bg-[#D1FAE5] cursor-pointer"
+              className="tactical-btn shrink-0 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-1 text-[12px] font-semibold text-[#047857] hover:bg-[#D1FAE5] cursor-pointer"
             >
               Full Macro →
             </button>
@@ -1059,9 +1060,9 @@ export function PrepBrief({
                 key={m.label}
                 className="rounded-lg border border-[#E4E7EC] bg-[#F8F9FA] px-2 py-1.5 space-y-1"
               >
-                <div className="flex items-baseline justify-between gap-1 text-[10.5px]">
+                <div className="flex items-baseline justify-between gap-1 text-[12px]">
                   <span className="font-semibold text-[#344054] truncate">{m.label}</span>
-                  <strong className="font-mono text-[11px] text-[#0B0F17]">{m.pct}%</strong>
+                  <strong className="font-mono text-[12px] text-[#0B0F17]">{m.pct}%</strong>
                 </div>
                 <div className="relative h-1.5 w-full rounded-full bg-[#E4E7EC] overflow-hidden">
                   <span
@@ -1071,17 +1072,17 @@ export function PrepBrief({
                   />
                   <div className={`h-full rounded-full ${m.color}`} style={{ width: `${m.pct}%` }} />
                 </div>
-                <div className="font-mono text-[9.5px] text-[#667085]">{m.sub} games</div>
+                <div className="font-mono text-[12px] text-[#667085]">{m.sub} games</div>
               </div>
             ))}
           </div>
 
           <div className="rounded-xl border border-[#E4E7EC] bg-[#F8F9FA] px-2.5 py-1.5 flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold text-[#0B0F17]">0–14m Plates</span>
-            <div className="flex items-center gap-1.5 font-mono text-[10.5px] tabular-nums">
+            <span className="text-[12px] font-bold text-[#0B0F17]">0–14m Plates</span>
+            <div className="flex items-center gap-1.5 font-mono text-[12px] tabular-nums">
               {(["top", "mid", "bot"] as const).map((lane) => (
                 <span key={lane} className="rounded bg-white border border-[#E4E7EC] px-1.5 py-0.5">
-                  <span className="text-[9px] uppercase text-[#667085] mr-1">{lane}</span>
+                  <span className="text-[12px] uppercase text-[#667085] mr-1">{lane}</span>
                   <strong className="text-[#0B0F17]">
                     {Math.round((macroFocusTeam.macro.plate_shares_0_14m[lane] ?? 0) * 100)}%
                   </strong>
@@ -1102,11 +1103,11 @@ export function PrepBrief({
             <h2 className="font-display text-[15px] font-extrabold text-[#0B0F17]">
               5v5 Lane Matchups · Comfort Depth (≥3 Games) &amp; GD@14
             </h2>
-            <p className="text-[11.5px] text-[#667085]">
+            <p className="text-[12px] text-[#667085]">
               Click any player to open their GRID Pool Drawer, veto/add scrim picks, check Lane H2H, or swap a pro transfer.
             </p>
           </div>
-          <div className="flex items-center gap-3 text-[11px] font-bold">
+          <div className="flex items-center gap-3 text-[12px] font-bold">
             <span className="inline-flex items-center gap-1.5 text-[#0284C7]">
               <TeamCrest name={ourTeam.team_name} region={ourTeam.explorer.region} size="xs" />
               <span>{ourTeam.team_name} (Us)</span>
@@ -1148,7 +1149,7 @@ export function PrepBrief({
                       {ourPl.player_name}
                     </button>
                     {ourOv > 0 && (
-                      <span className="rounded border border-[#BAE6FD] bg-[#F0F9FF] px-1.5 py-px font-mono text-[9.5px] font-bold text-[#0369A1]">
+                      <span className="rounded border border-[#BAE6FD] bg-[#F0F9FF] px-1.5 py-px font-mono text-[12px] font-bold text-[#0369A1]">
                         {ourOv} edited
                       </span>
                     )}
@@ -1164,7 +1165,7 @@ export function PrepBrief({
                       ))}
                     </div>
                   </div>
-                  <div className="flex items-center gap-3 shrink-0 font-mono text-[11px]">
+                  <div className="flex items-center gap-3 shrink-0 font-mono text-[12px]">
                     <span className="text-[#475467]">
                       {hasPlayerData(ourPl) ? (
                         <>
@@ -1187,14 +1188,14 @@ export function PrepBrief({
                             : "text-[#667085]"
                       }`}
                     >
-                      {fmtGd14(ourPl.avg_gd14)} <span className="text-[9.5px] font-medium opacity-75">GD@14</span>
+                      {fmtGd14(ourPl.avg_gd14)} <span className="text-[12px] font-medium">GD@14</span>
                     </span>
                   </div>
                 </div>
 
                 {/* Center Role Pill */}
                 <div className="flex justify-start md:justify-center">
-                  <span className="w-11 rounded-md border border-[#E4E7EC] bg-[#F3F5F8] py-0.5 text-center font-mono text-[10px] font-bold uppercase text-[#344054]">
+                  <span className="w-11 rounded-md border border-[#E4E7EC] bg-[#F3F5F8] py-0.5 text-center font-mono text-[12px] font-bold uppercase text-[#344054]">
                     {roleLabel(r, locale)}
                   </span>
                 </div>
@@ -1211,12 +1212,12 @@ export function PrepBrief({
                       {oppPl.player_name}
                     </button>
                     {!isBo1 && r === oppThinnestRole && (
-                      <span className="rounded border border-[#FECDD3] bg-[#FFF1F2] px-1.5 py-px font-mono text-[9px] font-extrabold uppercase text-[#BE123C]">
+                      <span className="rounded border border-[#FECDD3] bg-[#FFF1F2] px-1.5 py-px font-mono text-[12px] font-extrabold uppercase text-[#BE123C]">
                         Pinch
                       </span>
                     )}
                     {oppOv > 0 && (
-                      <span className="rounded border border-[#FECDD3] bg-[#FFF1F2] px-1.5 py-px font-mono text-[9.5px] font-bold text-[#BE123C]">
+                      <span className="rounded border border-[#FECDD3] bg-[#FFF1F2] px-1.5 py-px font-mono text-[12px] font-bold text-[#BE123C]">
                         {oppOv} edited
                       </span>
                     )}
@@ -1232,7 +1233,7 @@ export function PrepBrief({
                       ))}
                     </div>
                   </div>
-                  <div className="flex items-center gap-3 shrink-0 font-mono text-[11px] md:flex-row-reverse">
+                  <div className="flex items-center gap-3 shrink-0 font-mono text-[12px] md:flex-row-reverse">
                     <span className="text-[#475467]">
                       {hasPlayerData(oppPl) ? (
                         <>
@@ -1255,7 +1256,7 @@ export function PrepBrief({
                             : "text-[#667085]"
                       }`}
                     >
-                      {fmtGd14(oppPl.avg_gd14)} <span className="text-[9.5px] font-medium opacity-75">GD@14</span>
+                      {fmtGd14(oppPl.avg_gd14)} <span className="text-[12px] font-medium">GD@14</span>
                     </span>
                   </div>
                 </div>
@@ -1288,7 +1289,7 @@ export function PrepBrief({
             <h3 className="font-display text-[14.5px] font-extrabold text-[#0B0F17]">
               {t(locale, "prep_deep_tools_title")}
             </h3>
-            <p className="text-[11px] text-[#667085]">
+            <p className="text-[12px] text-[#667085]">
               Click any official 2026 pro draft to replay turn-by-turn or branch a What-If scenario.
             </p>
           </div>
@@ -1296,7 +1297,7 @@ export function PrepBrief({
             <button
               type="button"
               onClick={onStartAiSparring}
-              className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-[11.5px] font-semibold text-[#047857] hover:bg-[#D1FAE5] cursor-pointer"
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-[12px] font-semibold text-[#047857] hover:bg-[#D1FAE5] cursor-pointer"
             >
               <Bot className="h-3.5 w-3.5" />
               <span>Spar vs Live AI</span>
@@ -1304,7 +1305,7 @@ export function PrepBrief({
             <button
               type="button"
               onClick={() => onNavigate("proof")}
-              className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-[#BAE6FD] bg-[#F0F9FF] px-3 py-1 text-[11.5px] font-semibold text-[#0369A1] hover:bg-[#E0F2FE] cursor-pointer"
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-[#BAE6FD] bg-[#F0F9FF] px-3 py-1 text-[12px] font-semibold text-[#0369A1] hover:bg-[#E0F2FE] cursor-pointer"
             >
               <Play className="h-3.5 w-3.5" />
               <span>Replay Real 2026 Match</span>
@@ -1320,9 +1321,9 @@ export function PrepBrief({
               onClick={() => onLoadShowcaseGame(g.series, g.gameIdx, false)}
               className="tactical-btn flex flex-col gap-1.5 rounded-xl border border-[#E4E7EC] bg-[#F8F9FA] px-3 py-2 text-left hover:border-[#0284C7] hover:bg-white cursor-pointer"
             >
-              <div className="flex items-center justify-between gap-1 text-[11px] font-bold">
+              <div className="flex items-center justify-between gap-1 text-[12px] font-bold">
                 <span className="truncate text-[#0284C7]">{g.blueName}</span>
-                <span className="text-[9.5px] text-[#94A3B8]">vs</span>
+                <span className="text-[12px] text-[#94A3B8]">vs</span>
                 <span className="truncate text-[#DC2626]">{g.redName}</span>
               </div>
               <div className="flex items-center justify-between gap-1">
@@ -1331,7 +1332,7 @@ export function PrepBrief({
                     <ChampAvatar key={`b-${ch}`} name={ch} ddKey={model.champions[ch]?.dd_key} size="xs" className="!h-4 !w-4" />
                   ))}
                 </div>
-                <span className="font-mono text-[9.5px] text-[#667085]">
+                <span className="font-mono text-[12px] text-[#667085]">
                   G{g.gameNumber} · v{g.patch}
                 </span>
                 <div className="flex items-center gap-0.5">

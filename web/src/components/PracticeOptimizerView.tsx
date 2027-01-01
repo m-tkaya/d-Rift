@@ -42,7 +42,8 @@ interface PracticeOptimizerViewProps {
   onClearPracticeChamps?: () => void;
   onVetoPracticeChamp?: (role: Role, champion: string) => void;
   onClearVetoedPractice?: () => void;
-  onOpenPastePools: () => void;
+  /** Omitted when the page header already has the Paste Pools button. */
+  onOpenPastePools?: () => void;
   onOpenPlayerPool?: (side: "our" | "opp", role: Role) => void;
   /** Optional League Vulnerability Radar mount inside standalone Practice workspace */
   showLeagueRadar?: boolean;
@@ -87,7 +88,7 @@ export const PracticeOptimizerView = memo(function PracticeOptimizerView({
 
   return (
     <div className="space-y-5">
-      <div className="border-t border-white/[0.08] pt-5 space-y-3.5" data-testid="bo5-scrim-prescription">
+      <div className="border-t border-white/[0.08] pt-5 first:border-t-0 first:pt-0 space-y-3.5" data-testid="bo5-scrim-prescription">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
@@ -102,7 +103,7 @@ export const PracticeOptimizerView = memo(function PracticeOptimizerView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center gap-2 rounded-xl border border-[#10B981]/35 bg-[#10B981]/12 px-3 py-1.5 font-mono text-[11px] tabular-nums">
+            <div className="inline-flex items-center gap-2 rounded-xl border border-[#10B981]/35 bg-[#10B981]/12 px-3 py-1.5 font-mono text-[12px] tabular-nums">
               <span className="text-[#94A3B8]">{isBo3 ? "G3" : "G4–5"} Off-Comfort Risk:</span>
               <span className="text-[#CBD5E1]">{scrimPrescription.baselineTeamG45RiskPct.toFixed(1)}%</span>
               <span className="text-[#64748B]">→</span>
@@ -113,12 +114,12 @@ export const PracticeOptimizerView = memo(function PracticeOptimizerView({
               </span>
             </div>
 
-            {onAddPracticeChamps && (
+            {onAddPracticeChamps && onOpenPastePools && (
               <button
                 type="button"
                 data-testid="open-paste-pools-btn"
                 onClick={onOpenPastePools}
-                className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-[#BAE6FD] bg-[#F0F9FF] px-3 py-1.5 text-[11.5px] font-semibold text-[#0369A1] hover:bg-[#E0F2FE] cursor-pointer"
+                className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-[#BAE6FD] bg-[#F0F9FF] px-3 py-1.5 text-[12px] font-semibold text-[#0369A1] hover:bg-[#E0F2FE] cursor-pointer"
               >
                 <ClipboardPaste className="h-3.5 w-3.5" />
                 <span>Paste Pools</span>
@@ -152,7 +153,7 @@ export const PracticeOptimizerView = memo(function PracticeOptimizerView({
                   toast.error("Clipboard blocked by browser — copy from Export CSV instead.");
                 }
               }}
-              className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-[#38BDF8]/35 bg-[#38BDF8]/12 px-3 py-1.5 text-[11.5px] font-semibold text-[#BAE6FD] hover:bg-[#38BDF8]/22 hover:text-white cursor-pointer"
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-[#38BDF8]/35 bg-[#38BDF8]/12 px-3 py-1.5 text-[12px] font-semibold text-[#BAE6FD] hover:bg-[#38BDF8]/22 hover:text-white cursor-pointer"
             >
               {copiedScrimPlan ? (
                 <Check className="h-3.5 w-3.5 text-[#34D399]" />
@@ -168,20 +169,20 @@ export const PracticeOptimizerView = memo(function PracticeOptimizerView({
         {(practiceAdditions.length > 0 || vetoedPracticeKeys.length > 0) && (
           <div
             data-testid="practice-active-adds-strip"
-            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-2 text-[11.5px]"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-2 text-[12px]"
           >
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#047857]">
+              <span className="font-mono text-[12px] font-bold uppercase tracking-wider text-[#047857]">
                 Live Practice Pool ({practiceAdditions.length}):
               </span>
               {practiceAdditions.map((pa) => (
                 <span
                   key={`pa-${pa.role}-${pa.champion}`}
-                  className="inline-flex items-center gap-1 rounded-lg border border-[#A7F3D0] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#0B0F17]"
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#A7F3D0] bg-white px-2 py-0.5 text-[12px] font-semibold text-[#0B0F17]"
                 >
                   <ChampAvatar name={pa.champion} ddKey={model.champions[pa.champion]?.dd_key} size="xs" className="!h-4 !w-4" />
                   <span>{pa.champion}</span>
-                  <span className="font-mono text-[9.5px] text-[#0284C7]">{roleLabel(pa.role, locale)}</span>
+                  <span className="font-mono text-[12px] text-[#0284C7]">{roleLabel(pa.role, locale)}</span>
                   {onRemovePracticeChamp && (
                     <button
                       type="button"
@@ -195,7 +196,7 @@ export const PracticeOptimizerView = memo(function PracticeOptimizerView({
                 </span>
               ))}
               {vetoedPracticeKeys.length > 0 && (
-                <span className="font-mono text-[10px] font-semibold text-[#B45309]">
+                <span className="font-mono text-[12px] font-semibold text-[#B45309]">
                   · {vetoedPracticeKeys.length} skipped (&ldquo;Won&apos;t play&rdquo; · persisted)
                 </span>
               )}
@@ -206,7 +207,7 @@ export const PracticeOptimizerView = memo(function PracticeOptimizerView({
                 onClearPracticeChamps?.();
                 onClearVetoedPractice?.();
               }}
-              className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-[#A7F3D0] bg-white px-2 py-1 font-mono text-[10px] font-bold text-[#047857] hover:bg-[#D1FAE5] cursor-pointer"
+              className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-[#A7F3D0] bg-white px-2 py-1 font-mono text-[12px] font-bold text-[#047857] hover:bg-[#D1FAE5] cursor-pointer"
             >
               <RotateCcw className="h-3 w-3" />
               <span>Reset</span>
@@ -236,19 +237,19 @@ export const PracticeOptimizerView = memo(function PracticeOptimizerView({
                     <ChampAvatar name={item.champion} ddKey={model.champions[item.champion]?.dd_key} size="sm" />
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
-                        <span className="font-mono text-[10px] font-bold uppercase text-[#38BDF8]">
+                        <span className="font-mono text-[12px] font-bold uppercase text-[#38BDF8]">
                           #{item.rank} {roleLabel(item.role, locale)}
                         </span>
                         {onOpenPlayerPool ? (
                           <button
                             type="button"
                             onClick={() => onOpenPlayerPool("our", item.role)}
-                            className="truncate text-[11.5px] font-bold text-[#CBD5E1] hover:text-[#38BDF8] hover:underline cursor-pointer"
+                            className="truncate text-[12px] font-bold text-[#CBD5E1] hover:text-[#38BDF8] hover:underline cursor-pointer"
                           >
                             {item.playerName}
                           </button>
                         ) : (
-                          <span className="truncate text-[11.5px] font-medium text-[#CBD5E1]">{item.playerName}</span>
+                          <span className="truncate text-[12px] font-medium text-[#CBD5E1]">{item.playerName}</span>
                         )}
                       </div>
                       <div className="text-[14px] font-bold text-[#0B0F17] leading-snug">
@@ -258,11 +259,11 @@ export const PracticeOptimizerView = memo(function PracticeOptimizerView({
                   </div>
 
                   <div className="text-right font-mono tabular-nums shrink-0">
-                    <div className="rounded-lg border border-[#10B981]/35 bg-[#10B981]/14 px-2 py-0.5 text-[11px] font-bold text-[#34D399]">
+                    <div className="rounded-lg border border-[#10B981]/35 bg-[#10B981]/14 px-2 py-0.5 text-[12px] font-bold text-[#34D399]">
                       Role −{item.riskReductionPp.toFixed(1)}
                       <Pp /> risk
                     </div>
-                    <div className="mt-0.5 text-[9.5px] text-[#94A3B8]">
+                    <div className="mt-0.5 text-[12px] text-[#94A3B8]">
                       {item.currentGames} stage {item.currentGames === 1 ? "game" : "games"} · {item.patchPresencePct.toFixed(0)}% meta
                     </div>
                   </div>
@@ -270,7 +271,7 @@ export const PracticeOptimizerView = memo(function PracticeOptimizerView({
 
                 {/* Plain-English Before -> After Stress Bar with 50% Danger Baseline Tick */}
                 <div className="rounded-xl border border-white/[0.08] bg-black/25 px-3 py-2 space-y-1.5 tabular-nums">
-                  <div className="flex items-center justify-between font-mono text-[10.5px]">
+                  <div className="flex items-center justify-between font-mono text-[12px]">
                     <span className="text-[#94A3B8]">
                       {isBo3 ? "G3" : "G4–5"} Lane Off-Comfort Stress
                     </span>
@@ -297,20 +298,20 @@ export const PracticeOptimizerView = memo(function PracticeOptimizerView({
                 </div>
 
                 {item.synergyPartner && (
-                  <div className="flex items-center justify-between gap-2 rounded-xl border border-[#38BDF8]/25 bg-[#38BDF8]/[0.07] px-2.5 py-1.5 text-[11px]">
-                    <span className="text-[#E0F2FE] truncate">
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-[#38BDF8]/25 bg-[#38BDF8]/[0.07] px-2.5 py-1.5 text-[12px]">
+                    <span className="text-[#E0F2FE] min-w-0">
                       Pro Synergy:{" "}
                       <strong>
                         {possessive(item.synergyPartner.teammateName)} {item.synergyPartner.partnerChampion}
                       </strong>
                     </span>
-                    <span className="shrink-0 font-mono text-[10px] font-bold text-[#7DD3FC] tabular-nums">
+                    <span className="shrink-0 font-mono text-[12px] font-bold text-[#7DD3FC] tabular-nums">
                       {item.synergyPartner.synergyGames} games · {item.synergyPartner.synergyLift.toFixed(1)}×
                     </span>
                   </div>
                 )}
 
-                <p className="text-[11.5px] leading-snug text-[#CBD5E1]">{item.rationale}</p>
+                <p className="text-[12px] leading-snug text-[#CBD5E1]">{item.rationale}</p>
 
                 {onAddPracticeChamps && (
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/[0.08]">
@@ -324,7 +325,7 @@ export const PracticeOptimizerView = memo(function PracticeOptimizerView({
                           { id: `practice-add-${item.champion}`, duration: 2400 }
                         );
                       }}
-                      className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-[#0284C7] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#0369A1] cursor-pointer"
+                      className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-[#0284C7] px-2.5 py-1 text-[12px] font-bold text-white hover:bg-[#0369A1] cursor-pointer"
                     >
                       <Plus className="h-3 w-3" />
                       <span>Mark Ready</span>
@@ -339,7 +340,7 @@ export const PracticeOptimizerView = memo(function PracticeOptimizerView({
                           { id: `practice-skip-${item.champion}`, duration: 2200 }
                         );
                       }}
-                      className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.04] px-2 py-1 text-[11px] font-semibold text-[#94A3B8] hover:border-[#E11D48]/40 hover:text-[#FB7185] cursor-pointer"
+                      className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.04] px-2 py-1 text-[12px] font-semibold text-[#94A3B8] hover:border-[#E11D48]/40 hover:text-[#FB7185] cursor-pointer"
                     >
                       <X className="h-3 w-3" />
                       <span>Won&apos;t Play</span>

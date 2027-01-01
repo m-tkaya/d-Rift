@@ -520,7 +520,7 @@ export function CommandSearchModal({
     if (!trimmed) return null;
     if (q === "fuzzy") {
       return (
-        <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[9.5px] font-medium text-amber-300">
+        <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[12px] font-medium text-amber-300">
           Similar
         </span>
       );
@@ -559,7 +559,7 @@ export function CommandSearchModal({
             <button
               type="button"
               onClick={() => setQuery("")}
-              className="rounded-md px-1.5 py-0.5 text-[11px] text-[#8E8E99] hover:bg-white/[0.06] hover:text-white cursor-pointer"
+              className="rounded-md px-1.5 py-0.5 text-[12px] text-[#8E8E99] hover:bg-white/[0.06] hover:text-white cursor-pointer"
             >
               Clear
             </button>
@@ -591,18 +591,18 @@ export function CommandSearchModal({
                 key={id}
                 type="button"
                 onClick={() => setCategory(id)}
-                className={`rounded-md px-2.5 py-1 text-[11.5px] font-medium cursor-pointer transition-colors ${
+                className={`rounded-md px-2.5 py-1 text-[12px] font-medium cursor-pointer transition-colors ${
                   category === id
                     ? "bg-white text-[#09090B] font-semibold"
                     : "text-[#A1A1AA] hover:bg-white/[0.05] hover:text-white"
                 }`}
               >
-                {lbl} <span className="tabular-nums opacity-65">({cnt})</span>
+                {lbl} <span className="tabular-nums">({cnt})</span>
               </button>
             ))}
           </div>
 
-          <span className="text-[11px] text-[#71717A] tabular-nums">
+          <span className="text-[12px] text-[#71717A] tabular-nums">
             {filmMode === "loading"
               ? "Loading 1,697 matches..."
               : filmMode === "full_corpus"
@@ -613,7 +613,7 @@ export function CommandSearchModal({
 
         {/* Quick Example Chips & Recent Searches (when input is empty!) */}
         {!trimmed && (
-          <div className="flex flex-wrap items-center gap-1.5 border-b border-white/[0.05] bg-[#0B0B0F] px-4 py-2 text-[11px]">
+          <div className="flex flex-wrap items-center gap-1.5 border-b border-white/[0.05] bg-[#0B0B0F] px-4 py-2 text-[12px]">
             {recentQueries.length > 0 && (
               <>
                 <span className="inline-flex items-center gap-1 text-[#71717A] mr-0.5">
@@ -669,11 +669,11 @@ export function CommandSearchModal({
                     <span className="font-display text-[15px] font-bold text-white">
                       {smartIntent.teamA.team_name}
                     </span>
-                    <span className="text-[11px] text-[#8E8E99] tabular-nums">
+                    <span className="text-[12px] text-[#8E8E99] tabular-nums">
                       ({Math.round(smartIntent.teamA.elo)})
                     </span>
                   </div>
-                  <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-[11px] font-bold text-[#93C5FD]">
+                  <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-[12px] font-bold text-[#93C5FD]">
                     VS
                   </span>
                   <div className="inline-flex items-center gap-2">
@@ -685,7 +685,7 @@ export function CommandSearchModal({
                     <span className="font-display text-[15px] font-bold text-white">
                       {smartIntent.teamB.team_name}
                     </span>
-                    <span className="text-[11px] text-[#8E8E99] tabular-nums">
+                    <span className="text-[12px] text-[#8E8E99] tabular-nums">
                       ({Math.round(smartIntent.teamB.elo)})
                     </span>
                   </div>
@@ -726,7 +726,7 @@ export function CommandSearchModal({
                   }
 
                   return (
-                    <span className="rounded-md bg-black/35 px-2 py-0.5 text-[11px] text-[#D4D4D8] tabular-nums">
+                    <span className="rounded-md bg-black/35 px-2 py-0.5 text-[12px] text-[#D4D4D8] tabular-nums">
                       {badgeText}
                     </span>
                   );
@@ -791,11 +791,11 @@ export function CommandSearchModal({
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5 text-[13.5px] font-bold text-white">
                     <span>{smartIntent.team.team_name}</span>
-                    <span className="rounded bg-[#3B82F6]/20 px-1.5 py-0.5 text-[10.5px] font-semibold text-[#93C5FD]">
+                    <span className="rounded bg-[#3B82F6]/20 px-1.5 py-0.5 text-[12px] font-semibold text-[#93C5FD]">
                       {smartIntent.actionLabelEn}
                     </span>
                   </div>
-                  <div className="text-[11.5px] text-[#A1A1AA]">
+                  <div className="text-[12px] text-[#A1A1AA]">
                     Head Coach {smartIntent.team.head_coach} · Jump directly into this scouting slice
                   </div>
                 </div>
@@ -853,7 +853,7 @@ export function CommandSearchModal({
                     <div className="text-[13.5px] font-bold text-white">
                       {smartIntent.player.player_name} · {smartIntent.champion.name}
                     </div>
-                    <div className="text-[11.5px] text-[#A1A1AA]">
+                    <div className="text-[12px] text-[#A1A1AA]">
                       {smartIntent.player.team_name} ({roleLabel(smartIntent.player.role, locale)}) —{" "}
                       {showcaseAggregateOnly
                         ? "Verified GRID champion pool & aggregate stats"
@@ -915,7 +915,7 @@ export function CommandSearchModal({
                     <div className="text-[13.5px] font-bold text-white">
                       {smartIntent.team.team_name} · {smartIntent.champion.name}
                     </div>
-                    <div className="text-[11.5px] text-[#A1A1AA]">
+                    <div className="text-[12px] text-[#A1A1AA]">
                       {showcaseAggregateOnly
                         ? "Verified GRID team aggregate stats & champion priority"
                         : "Official team matches & 20-turn draft order with this champion"}
@@ -957,7 +957,7 @@ export function CommandSearchModal({
                   {smartIntent.player?.player_name ?? smartIntent.team?.team_name} ·{" "}
                   {smartIntent.tournament.event}
                 </div>
-                <div className="text-[11.5px] text-[#A1A1AA]">
+                <div className="text-[12px] text-[#A1A1AA]">
                   Match archive filtered directly to this tournament
                 </div>
               </div>
@@ -995,7 +995,7 @@ export function CommandSearchModal({
           {/* 1. Teams */}
           {showSection("teams") && teamHits.length > 0 && (
             <section className="space-y-2">
-              <div className="flex items-center gap-1.5 px-1 text-[11px] font-semibold text-[#8E8E99]">
+              <div className="flex items-center gap-1.5 px-1 text-[12px] font-semibold text-[#8E8E99]">
                 <Compass className="h-3.5 w-3.5 text-[#60A5FA]" />
                 <span>Teams</span>
               </div>
@@ -1028,7 +1028,7 @@ export function CommandSearchModal({
                             </span>
                             {renderQualityChip(quality)}
                           </div>
-                          <div className="truncate text-[11px] text-[#8E8E99] tabular-nums">
+                          <div className="truncate text-[12px] text-[#8E8E99] tabular-nums">
                             {tm.region} · Elo {Math.round(tm.elo)} · {Math.round(tm.active_wr * 100)}% WR ·{" "}
                             {tm.head_coach}
                           </div>
@@ -1059,7 +1059,7 @@ export function CommandSearchModal({
             trimmed.length > 0 &&
             champHits[0].quality === "exact" && (
               <section className="space-y-2">
-                <div className="flex items-center gap-1.5 px-1 text-[11px] font-semibold text-[#8E8E99]">
+                <div className="flex items-center gap-1.5 px-1 text-[12px] font-semibold text-[#8E8E99]">
                   <Sparkles className="h-3.5 w-3.5 text-[#A5B4FC]" />
                   <span>Champions</span>
                 </div>
@@ -1092,7 +1092,7 @@ export function CommandSearchModal({
                               </span>
                               {renderQualityChip(quality)}
                             </div>
-                            <div className="text-[10.5px] text-[#8E8E99] tabular-nums">
+                            <div className="text-[12px] text-[#8E8E99] tabular-nums">
                               {Math.round(cm.patch_presence * 100)}% P+B · {cm.pro_picks} {cm.pro_picks === 1 ? "game" : "games"}
                             </div>
                           </div>
@@ -1119,7 +1119,7 @@ export function CommandSearchModal({
           {/* 2. Players */}
           {showSection("players") && playerHits.length > 0 && (
             <section className="space-y-2">
-              <div className="flex items-center gap-1.5 px-1 text-[11px] font-semibold text-[#8E8E99]">
+              <div className="flex items-center gap-1.5 px-1 text-[12px] font-semibold text-[#8E8E99]">
                 <UserCheck className="h-3.5 w-3.5 text-[#34D399]" />
                 <span>Pro Players</span>
               </div>
@@ -1149,7 +1149,7 @@ export function CommandSearchModal({
                         }}
                         className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
                       >
-                        <span className="rounded-md bg-white/[0.07] px-1.5 py-1 text-[10px] font-bold text-[#93C5FD] shrink-0">
+                        <span className="rounded-md bg-white/[0.07] px-1.5 py-1 text-[12px] font-bold text-[#93C5FD] shrink-0">
                           {roleLabel(pl.role, locale)}
                         </span>
                         <div className="min-w-0">
@@ -1158,13 +1158,13 @@ export function CommandSearchModal({
                               {pl.player_name}
                             </span>
                             {matchedChamp && (
-                              <span className="shrink-0 rounded bg-[#38BDF8]/15 px-1.5 py-px font-mono text-[9.5px] text-[#7DD3FC]">
+                              <span className="shrink-0 rounded bg-[#38BDF8]/15 px-1.5 py-px font-mono text-[12px] text-[#7DD3FC]">
                                 {matchedChamp}
                               </span>
                             )}
                             {renderQualityChip(quality)}
                           </div>
-                          <div className="truncate text-[11px] text-[#8E8E99] tabular-nums">
+                          <div className="truncate text-[12px] text-[#8E8E99] tabular-nums">
                             {pl.team_name}
                             {pl.era_label ? ` (${pl.era_label})` : ""} · KDA {pl.avg_kda?.toFixed(2) ?? "—"} ·{" "}
                             {pl.avg_gd14 != null ? `${pl.avg_gd14 >= 0 ? "+" : ""}${pl.avg_gd14}g` : "—"}
@@ -1210,7 +1210,7 @@ export function CommandSearchModal({
           {/* 3. Tournaments */}
           {showSection("tournaments") && tournamentHits.length > 0 && (
             <section className="space-y-2">
-              <div className="flex items-center gap-1.5 px-1 text-[11px] font-semibold text-[#8E8E99]">
+              <div className="flex items-center gap-1.5 px-1 text-[12px] font-semibold text-[#8E8E99]">
                 <Trophy className="h-3.5 w-3.5 text-[#FBBF24]" />
                 <span>Official Tournaments (2025–2026)</span>
               </div>
@@ -1239,7 +1239,7 @@ export function CommandSearchModal({
                           <span className="truncate text-[13px] font-semibold text-white">{ev.event}</span>
                           {renderQualityChip(quality)}
                         </div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[#8E8E99] tabular-nums">
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[12px] text-[#8E8E99] tabular-nums">
                           <span>{ev.region}</span>
                           <span>·</span>
                           <span>{ev.games} {ev.games === 1 ? "game" : "games"}</span>
@@ -1255,7 +1255,7 @@ export function CommandSearchModal({
                           onClose();
                         }}
                         title="Inspect Tournament Meta Shift"
-                        className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-white/[0.05] px-2 py-1 text-[11px] text-[#D4D4D8] hover:bg-white/12 hover:text-white cursor-pointer"
+                        className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-white/[0.05] px-2 py-1 text-[12px] text-[#D4D4D8] hover:bg-white/12 hover:text-white cursor-pointer"
                       >
                         <Layers className="h-3 w-3" />
                         <span>Meta</span>
@@ -1272,7 +1272,7 @@ export function CommandSearchModal({
             champHits.length > 0 &&
             !(trimmed.length > 0 && champHits[0].quality === "exact") && (
             <section className="space-y-2">
-              <div className="flex items-center gap-1.5 px-1 text-[11px] font-semibold text-[#8E8E99]">
+              <div className="flex items-center gap-1.5 px-1 text-[12px] font-semibold text-[#8E8E99]">
                 <Sparkles className="h-3.5 w-3.5 text-[#A5B4FC]" />
                 <span>Champions</span>
               </div>
@@ -1305,7 +1305,7 @@ export function CommandSearchModal({
                             </span>
                             {renderQualityChip(quality)}
                           </div>
-                          <div className="text-[10.5px] text-[#8E8E99] tabular-nums">
+                          <div className="text-[12px] text-[#8E8E99] tabular-nums">
                             {Math.round(cm.patch_presence * 100)}% pres · {cm.pro_picks} {cm.pro_picks === 1 ? "game" : "games"}
                           </div>
                         </div>
@@ -1332,12 +1332,12 @@ export function CommandSearchModal({
           {/* 5. Official Matches */}
           {showSection("matches") && matchHits.length > 0 && (
             <section className="space-y-2">
-              <div className="flex items-center justify-between px-1 text-[11px] font-semibold text-[#8E8E99]">
+              <div className="flex items-center justify-between px-1 text-[12px] font-semibold text-[#8E8E99]">
                 <span className="inline-flex items-center gap-1.5">
                   <Film className="h-3.5 w-3.5 text-[#60A5FA]" />
                   <span>Official Pro Matches</span>
                 </span>
-                <span className="font-normal text-[10.5px] text-[#71717A]">
+                <span className="font-normal text-[12px] text-[#71717A]">
                   Tip: Try &quot;c9 lyon&quot;, &quot;t1 geng&quot;, or &quot;faker ryze&quot;
                 </span>
               </div>
@@ -1367,15 +1367,15 @@ export function CommandSearchModal({
                           <span className={t1Won ? "font-bold text-[#34D399]" : "font-medium text-[#D4D4D8]"}>
                             {m.team1Name}
                           </span>
-                          <span className="text-[11px] text-[#71717A]">vs</span>
+                          <span className="text-[12px] text-[#71717A]">vs</span>
                           <span className={!t1Won ? "font-bold text-[#34D399]" : "font-medium text-[#D4D4D8]"}>
                             {m.team2Name}
                           </span>
-                          <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10.5px] text-[#A1A1AA] tabular-nums">
+                          <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[12px] text-[#A1A1AA] tabular-nums">
                             Game {m.gameNumber} · v{m.patch}
                           </span>
                         </div>
-                        <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#8E8E99] tabular-nums">
+                        <div className="flex flex-wrap items-center gap-2 text-[12px] text-[#8E8E99] tabular-nums">
                           <span className="inline-flex items-center gap-1">
                             <Calendar className="h-3 w-3 opacity-65" />
                             {m.date}
@@ -1404,7 +1404,7 @@ export function CommandSearchModal({
                             onOpenFilmRoom({ initialMatchId: m.gameId });
                             onClose();
                           }}
-                          className="inline-flex items-center gap-1 rounded-lg bg-white/[0.06] px-2 py-1 text-[11px] font-medium text-white hover:bg-white/14 cursor-pointer"
+                          className="inline-flex items-center gap-1 rounded-lg bg-white/[0.06] px-2 py-1 text-[12px] font-medium text-white hover:bg-white/14 cursor-pointer"
                         >
                           <span>Match</span>
                           <ArrowUpRight className="h-3 w-3" />

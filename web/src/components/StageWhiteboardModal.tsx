@@ -38,6 +38,7 @@ import {
   type PoolTierOverrideMap,
   type ScrimIntelEntry,
   type StageRule,
+  formatWinPct,
 } from "@/lib/pro-coach";
 import type {
   Bo5GamePlan,
@@ -313,14 +314,14 @@ export function StageWhiteboardModal({
           <div className="flex items-center gap-3 min-w-0">
             <div className="flex items-center gap-1.5 shrink-0">
               <TeamCrest name={ourTeam.team_name} region={ourTeam.explorer.region} size="sm" />
-              <span className="font-mono text-[10px] text-[#64748B]">vs</span>
+              <span className="font-mono text-[12px] text-[#64748B]">vs</span>
               <TeamCrest name={oppTeam.team_name} region={oppTeam.explorer.region} size="sm" />
             </div>
             <div className="min-w-0">
               <h2 className="font-display text-[18px] sm:text-[20px] font-bold text-white leading-tight truncate">
                 {t(locale, "whiteboard_title")}
               </h2>
-              <p className="text-[11.5px] text-[#94A3B8] truncate">
+              <p className="text-[12px] text-[#94A3B8] truncate">
                 {ourTeam.team_name} vs {oppTeam.team_name} · Game {gameNumber} · Opp Coach:{" "}
                 {oppTeam.coach_dna.active_regime.head_coach}
               </p>
@@ -341,7 +342,7 @@ export function StageWhiteboardModal({
             <button
               type="button"
               onClick={handleExportJson}
-              className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-white/[0.12] bg-white/[0.04] px-3 py-1.5 text-[11.5px] font-medium text-[#E2E8F0] hover:bg-white/[0.1] cursor-pointer"
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-white/[0.12] bg-white/[0.04] px-3 py-1.5 text-[12px] font-medium text-[#E2E8F0] hover:bg-white/[0.1] cursor-pointer"
             >
               <Download className="h-3.5 w-3.5 text-[#38BDF8]" />
               <span>{t(locale, "whiteboard_export_json")}</span>
@@ -349,7 +350,7 @@ export function StageWhiteboardModal({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-white/[0.12] bg-white/[0.04] px-3 py-1.5 text-[11.5px] font-medium text-[#E2E8F0] hover:bg-white/[0.1] cursor-pointer"
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-white/[0.12] bg-white/[0.04] px-3 py-1.5 text-[12px] font-medium text-[#E2E8F0] hover:bg-white/[0.1] cursor-pointer"
             >
               <Upload className="h-3.5 w-3.5 text-[#A78BFA]" />
               <span>{t(locale, "whiteboard_import_json")}</span>
@@ -378,7 +379,7 @@ export function StageWhiteboardModal({
           {ourTeam.has_2026 !== oppTeam.has_2026 && (
             <div
               role="note"
-              className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-400/30 bg-amber-500/10 px-3.5 py-2 text-[11.5px] text-amber-200"
+              className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-400/30 bg-amber-500/10 px-3.5 py-2 text-[12px] text-amber-200"
             >
               <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-amber-300" />
               <span>
@@ -391,13 +392,13 @@ export function StageWhiteboardModal({
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5">
             {/* Col 1: Priority Bans (+ Scrim Intel) */}
             <div className="rounded-2xl border border-[#F43F5E]/25 bg-[#F43F5E]/[0.04] p-4 space-y-2.5">
-              <div className="flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wider text-[#FDA4AF]">
+              <div className="flex items-center justify-between gap-2 text-[12px] font-bold uppercase tracking-wider text-[#FDA4AF]">
                 <span className="inline-flex items-center gap-1.5">
                   <Ban className="h-3.5 w-3.5" />
                   <span>1. Ban Targets</span>
                 </span>
                 {oppScrimIntel.length > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded bg-[#A78BFA]/25 px-1.5 py-0.5 text-[9.5px] text-[#EDE9FE]">
+                  <span className="inline-flex items-center gap-1 rounded bg-[#A78BFA]/25 px-1.5 py-0.5 text-[12px] text-[#EDE9FE]">
                     <Radar className="h-2.5 w-2.5" />+{oppScrimIntel.length}
                   </span>
                 )}
@@ -425,19 +426,19 @@ export function StageWhiteboardModal({
                         <div className={`truncate text-[12px] font-semibold text-white ${isOutNow ? "line-through" : ""}`}>
                           {si.champion}
                         </div>
-                        <div className="truncate text-[10px] text-[#DDD6FE]">
+                        <div className="truncate text-[12px] text-[#DDD6FE]">
                           {si.playerName} · SCRIM
                         </div>
                       </div>
                     </div>
-                    <span className="rounded bg-[#F43F5E]/30 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-white shrink-0">
+                    <span className="rounded bg-[#F43F5E]/30 px-1.5 py-0.5 font-mono text-[12px] font-bold text-white shrink-0">
                       {isBurnedNow ? "BURNED" : isBannedNow ? "BANNED" : si.threat === "must_ban" ? "BAN" : "WATCH"}
                     </span>
                   </div>
                   );
                 })}
                 {priorityBans.length === 0 && oppScrimIntel.length === 0 && (
-                  <p className="text-[11.5px] text-[#94A3B8] leading-relaxed">
+                  <p className="text-[12px] text-[#94A3B8] leading-relaxed">
                     No ban plan for the active opponent starters.
                   </p>
                 )}
@@ -464,24 +465,24 @@ export function StageWhiteboardModal({
                         <div className={`truncate text-[12px] font-semibold text-white ${isOutNow ? "line-through" : ""}`}>
                           {c.champion}
                         </div>
-                        <div className="truncate text-[10px] text-[#94A3B8]">
+                        <div className="truncate text-[12px] text-[#94A3B8]">
                           {c.source === "target" ? `${c.playerName} (${roleLabel(c.role, locale)})` : "Patch priority"}
                         </div>
                       </div>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
                       {isBurnedNow ? (
-                        <span className="rounded border border-amber-400/45 bg-amber-500/20 px-1 py-0.5 font-mono text-[8.5px] font-bold text-amber-200">
+                        <span className="rounded border border-amber-400/45 bg-amber-500/20 px-1 py-0.5 font-mono text-[12px] font-bold text-amber-200">
                           BURNED
                         </span>
                       ) : isBannedNow ? (
-                        <span className="rounded border border-[#F43F5E]/40 bg-[#F43F5E]/20 px-1 py-0.5 font-mono text-[8.5px] font-bold text-[#FDA4AF]">
+                        <span className="rounded border border-[#F43F5E]/40 bg-[#F43F5E]/20 px-1 py-0.5 font-mono text-[12px] font-bold text-[#FDA4AF]">
                           BANNED
                         </span>
                       ) : null}
                       <span
                         title={c.why}
-                        className="font-mono text-[10px] font-semibold text-[#FDA4AF] tabular-nums cursor-help whitespace-nowrap"
+                        className="font-mono text-[12px] font-semibold text-[#FDA4AF] tabular-nums cursor-help whitespace-nowrap"
                       >
                         {c.source === "target" ? `${c.wins}W–${c.games - c.wins}L · ` : ""}
                         {c.evPp >= 0 ? "+" : "−"}
@@ -496,13 +497,13 @@ export function StageWhiteboardModal({
 
             {/* Col 2: Protect Our Picks */}
             <div className="rounded-2xl border border-[#38BDF8]/25 bg-[#38BDF8]/[0.04] p-4 space-y-2.5">
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#7DD3FC]">
+              <div className="inline-flex items-center gap-1.5 text-[12px] font-bold uppercase tracking-wider text-[#7DD3FC]">
                 <Shield className="h-3.5 w-3.5" />
                 <span>2. Protect Our Picks</span>
               </div>
               <div className="space-y-1.5">
                 {protectPicks.length === 0 && (
-                  <p className="text-[11.5px] text-[#94A3B8] leading-relaxed">
+                  <p className="text-[12px] text-[#94A3B8] leading-relaxed">
                     No extreme target-ban outliers detected against our active starters.
                   </p>
                 )}
@@ -528,22 +529,22 @@ export function StageWhiteboardModal({
                         <div className={`truncate text-[12px] font-semibold text-white ${isOutNow ? "line-through" : ""}`}>
                           {p.champion}
                         </div>
-                        <div className="truncate text-[10px] text-[#94A3B8]">
+                        <div className="truncate text-[12px] text-[#94A3B8]">
                           {p.player_name} ({roleLabel(p.role, locale)})
                         </div>
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       {isBurnedNow ? (
-                        <span className="rounded border border-amber-400/45 bg-amber-500/20 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-200">
+                        <span className="rounded border border-amber-400/45 bg-amber-500/20 px-1.5 py-0.5 font-mono text-[12px] font-bold text-amber-200">
                           BURNED
                         </span>
                       ) : isBannedNow ? (
-                        <span className="rounded border border-[#F43F5E]/40 bg-[#F43F5E]/20 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#FDA4AF]">
+                        <span className="rounded border border-[#F43F5E]/40 bg-[#F43F5E]/20 px-1.5 py-0.5 font-mono text-[12px] font-bold text-[#FDA4AF]">
                           BANNED
                         </span>
                       ) : null}
-                      <span className="font-mono text-[10.5px] font-semibold text-[#7DD3FC] tabular-nums">
+                      <span className="font-mono text-[12px] font-semibold text-[#7DD3FC] tabular-nums">
                         {Math.round(p.ban_against_rate * 100)}% ban
                       </span>
                     </div>
@@ -555,12 +556,12 @@ export function StageWhiteboardModal({
 
             {/* Col 3: Contested Shared Picks */}
             <div className="rounded-2xl border border-[#FDE68A] bg-[#FFFBEB] p-4 space-y-2.5">
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#B45309]">
+              <div className="inline-flex items-center gap-1.5 text-[12px] font-bold uppercase tracking-wider text-[#B45309]">
                 <Swords className="h-3.5 w-3.5" />
                 <span>3. {t(locale, "whiteboard_contested")}</span>
               </div>
               {contestedPicks.length === 0 ? (
-                <p className="text-[11.5px] text-[#667085] leading-relaxed">
+                <p className="text-[12px] text-[#667085] leading-relaxed">
                   No same-lane champion overlap with 2+ games on both starters.
                 </p>
               ) : (
@@ -588,16 +589,16 @@ export function StageWhiteboardModal({
                             <span className={`truncate text-[12px] font-bold text-[#0B0F17] ${isBannedNow ? "line-through" : ""}`}>
                               {cp.champion}
                             </span>
-                            <span className="font-mono text-[9.5px] text-[#667085] shrink-0">
+                            <span className="font-mono text-[12px] text-[#667085] shrink-0">
                               {roleLabel(cp.role, locale)}
                             </span>
                             {isBannedNow && (
-                              <span className="rounded border border-[#FECACA] bg-[#FEF2F2] px-1 py-0.2 font-mono text-[8.5px] font-bold text-[#DC2626] shrink-0">
+                              <span className="rounded border border-[#FECACA] bg-[#FEF2F2] px-1 py-0.2 font-mono text-[12px] font-bold text-[#DC2626] shrink-0">
                                 BANNED
                               </span>
                             )}
                           </div>
-                          <div className="flex flex-col gap-0.5 text-[10px] leading-snug text-[#344054] tabular-nums">
+                          <div className="flex flex-col gap-0.5 text-[12px] leading-snug text-[#344054] tabular-nums">
                             <span className="truncate">{cp.ourPlayer}: {cp.ourGames} {cp.ourGames === 1 ? "game" : "games"} ({cp.ourWrPct}%)</span>
                             <span className="truncate text-[#667085]">{cp.oppPlayer}: {cp.oppGames} {cp.oppGames === 1 ? "game" : "games"} ({cp.oppWrPct}%)</span>
                           </div>
@@ -630,10 +631,10 @@ export function StageWhiteboardModal({
                   <div
                     title={
                       is2026Era
-                        ? "2-Stage Right of First Selection (Side vs. Pick Order) Minimax"
+                        ? "2-Stage Right of First Selection (Side vs. Pick Order), worst case"
                         : "2025 Era Ruleset: Blue Side always receives 1st Pick (no separate Red+FP / Blue+SP split)"
                     }
-                    className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#6EE7B7] cursor-help"
+                    className="inline-flex items-center gap-1.5 text-[12px] font-bold uppercase tracking-wider text-[#6EE7B7] cursor-help"
                   >
                     <Scale className="h-3.5 w-3.5" />
                     <span>
@@ -643,26 +644,26 @@ export function StageWhiteboardModal({
                   {is2026Era ? (
                     <>
                       <div className="rounded-xl bg-black/35 border border-[#10B981]/30 p-3 space-y-1.5">
-                        <div className="flex items-center justify-between font-mono text-[10px] text-[#6EE7B7]">
+                        <div className="flex items-center justify-between font-mono text-[12px] text-[#6EE7B7]">
                           <span>OPTIMAL</span>
                           <span className="font-bold text-white">
-                            {(rofsMinimax.recommended.ourMinimaxProb * 100).toFixed(1)}%{" "}
+                            {formatWinPct(rofsMinimax.recommended.ourMinimaxProb).our}{" "}
                             {t(locale, "rofs_minimax_floor")}
                           </span>
                         </div>
                         <div className="text-[13px] font-bold text-white leading-snug">
                           {rofsMinimax.recommended.choiceLabel}
                         </div>
-                        <div className="text-[11px] text-[#CBD5E1] leading-snug">
+                        <div className="text-[12px] text-[#CBD5E1] leading-snug">
                           {rofsMinimax.recommended.oppCounterLabel} →{" "}
                           <strong className="text-white">{rofsMinimax.recommended.resultingCellLabel}</strong>
                         </div>
-                        <div className="text-[11px] text-[#E2E8F0] leading-snug">{rofsMinimax.advice.orderAction}.</div>
-                        <div className="text-[11px] text-[#94A3B8] leading-snug">
+                        <div className="text-[12px] text-[#E2E8F0] leading-snug">{rofsMinimax.advice.orderAction}.</div>
+                        <div className="text-[12px] text-[#94A3B8] leading-snug">
                           {rofsMinimax.advice.opponentHabit}. {rofsMinimax.advice.pickOrderEvidence}.
                         </div>
                       </div>
-                      <div className="space-y-1 text-[10.5px] font-mono text-[#94A3B8] tabular-nums">
+                      <div className="space-y-1 text-[12px] font-mono text-[#94A3B8] tabular-nums">
                         <div>
                           {ourTeam.team_name} ({rofsMinimax.recommended.resultingCellLabel}):{" "}
                           <strong className="text-white">{rofsMinimax.recommended.ourEmpiricalRecord}</strong>
@@ -686,18 +687,18 @@ export function StageWhiteboardModal({
                   ) : (
                     <>
                       <div className="rounded-xl bg-black/35 border border-[#10B981]/30 p-3 space-y-1.5">
-                        <div className="flex items-center justify-between font-mono text-[10px] text-[#6EE7B7]">
+                        <div className="flex items-center justify-between font-mono text-[12px] text-[#6EE7B7]">
                           <span>2025 ERA RULESET</span>
                           <span className="font-bold text-white">Blue = 1st Pick</span>
                         </div>
                         <div className="text-[13px] font-bold text-white leading-snug">
                           Classic Side Selection (Blue FP1 · Red R5 Counter)
                         </div>
-                        <div className="text-[11px] text-[#CBD5E1] leading-snug">
+                        <div className="text-[12px] text-[#CBD5E1] leading-snug">
                           2026 First Selection (Red+FP / Blue+SP) does not apply to 2025 splits.
                         </div>
                       </div>
-                      <div className="space-y-1 text-[10.5px] font-mono text-[#94A3B8] tabular-nums">
+                      <div className="space-y-1 text-[12px] font-mono text-[#94A3B8] tabular-nums">
                         <div>
                           {ourTeam.team_name}: Blue <strong className="text-white">{our2025.bStr}</strong> · Red{" "}
                           <strong className="text-white">{our2025.rStr}</strong>
@@ -726,14 +727,14 @@ export function StageWhiteboardModal({
                   — {oppTeam.team_name}
                 </span>
               </span>
-              <span className="font-mono text-[10.5px] text-[#94A3B8]">
+              <span className="font-mono text-[12px] text-[#94A3B8]">
                 {oppTeam.macro.games} official GRID games
               </span>
             </div>
             {sideSplitJungleAlert && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/35 bg-amber-500/[0.08] px-3.5 py-2 text-[12px]">
                 <div className="flex flex-wrap items-center gap-2 min-w-0">
-                  <span className="rounded-md bg-amber-500/25 border border-amber-400/40 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-amber-200">
+                  <span className="rounded-md bg-amber-500/25 border border-amber-400/40 px-2 py-0.5 font-mono text-[12px] font-bold uppercase tracking-wider text-amber-200">
                     Side-Split Pathing ({sideSplitJungleAlert.diffPp}pp)
                   </span>
                   <span className="text-[#F1F5F9]">
@@ -742,19 +743,19 @@ export function StageWhiteboardModal({
                     <strong className="font-mono text-[#7DD3FC]">
                       {sideSplitJungleAlert.blueTopPct}% Top on Blue
                     </strong>{" "}
-                    <span className="font-mono text-[10.5px] text-[#94A3B8]">
+                    <span className="font-mono text-[12px] text-[#94A3B8]">
                       (n={sideSplitJungleAlert.blueN})
                     </span>{" "}
                     vs{" "}
                     <strong className="font-mono text-[#FDA4AF]">
                       {sideSplitJungleAlert.redTopPct}% Top on Red
                     </strong>{" "}
-                    <span className="font-mono text-[10.5px] text-[#94A3B8]">
+                    <span className="font-mono text-[12px] text-[#94A3B8]">
                       (n={sideSplitJungleAlert.redN})
                     </span>
                   </span>
                 </div>
-                <span className="font-mono text-[10.5px] text-amber-200/90 shrink-0">
+                <span className="font-mono text-[12px] text-amber-200/90 shrink-0">
                   Adjust Lv1 ward by side
                 </span>
               </div>
@@ -767,18 +768,18 @@ export function StageWhiteboardModal({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span
-                      className={`rounded-md px-2 py-0.5 font-mono text-[11px] font-bold ${toneTime[card.tone]}`}
+                      className={`rounded-md px-2 py-0.5 font-mono text-[12px] font-bold ${toneTime[card.tone]}`}
                     >
                       {card.timeLabel}
                     </span>
-                    <span className="text-[10.5px] font-semibold text-[#94A3B8]">
+                    <span className="text-[12px] font-semibold text-[#94A3B8]">
                       {card.title}
                     </span>
                   </div>
                   <div className="font-display text-[15px] font-bold text-white">
                     {card.headline}
                   </div>
-                  <p className="text-[11.5px] leading-relaxed text-[#CBD5E1]">{card.detail}</p>
+                  <p className="text-[12px] leading-relaxed text-[#CBD5E1]">{card.detail}</p>
                 </div>
               ))}
             </div>
@@ -791,7 +792,7 @@ export function StageWhiteboardModal({
                 <GitBranch className="h-4 w-4 text-[#A78BFA]" />
                 <span>{t(locale, "whiteboard_ifthen")}</span>
               </span>
-              <span className="text-[11px] text-[#94A3B8]">
+              <span className="text-[12px] text-[#94A3B8]">
                 Custom rules automatically print onto your A4 Stage Sheet and export in Coach Packs.
               </span>
             </div>
@@ -807,16 +808,16 @@ export function StageWhiteboardModal({
                   }`}
                 >
                   <div className="flex flex-wrap items-center gap-2 min-w-0 leading-snug">
-                    <span className="rounded bg-[#38BDF8]/18 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#7DD3FC]">
+                    <span className="rounded bg-[#38BDF8]/18 px-1.5 py-0.5 font-mono text-[12px] font-bold text-[#7DD3FC]">
                       IF
                     </span>
                     <span className="text-white font-medium">{rule.ifCondition}</span>
                     <ArrowRight className="h-3.5 w-3.5 text-[#64748B] shrink-0" />
-                    <span className="rounded bg-[#10B981]/18 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#6EE7B7]">
+                    <span className="rounded bg-[#10B981]/18 px-1.5 py-0.5 font-mono text-[12px] font-bold text-[#6EE7B7]">
                       THEN
                     </span>
                     <span className="text-[#E2E8F0]">{rule.thenAction}</span>
-                    <span className="font-mono text-[9.5px] text-[#64748B]">
+                    <span className="font-mono text-[12px] text-[#64748B]">
                       [{rule.auto ? "GRID AUTO" : "COACH"}]
                     </span>
                   </div>
@@ -876,7 +877,7 @@ export function StageWhiteboardModal({
                 <StickyNote className="h-4 w-4 text-[#FBBF24]" />
                 <span>Pinned Coach Notes ({coachNotes.length})</span>
               </span>
-              <span className="text-[11px] text-[#94A3B8]">
+              <span className="text-[12px] text-[#94A3B8]">
                 Synced from Prep Brief &amp; Live Draft — included on A4 print &amp; .drift.json export.
               </span>
             </div>
@@ -887,7 +888,7 @@ export function StageWhiteboardModal({
                     key={note.id}
                     className="flex items-start gap-2 rounded-xl border border-[#FBBF24]/30 bg-[#FBBF24]/[0.07] px-3 py-2 text-[12px] text-[#F1F5F9]"
                   >
-                    <span className="shrink-0 rounded bg-[#FBBF24]/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#FDE68A]">
+                    <span className="shrink-0 rounded bg-[#FBBF24]/20 px-1.5 py-0.5 font-mono text-[12px] font-bold text-[#FDE68A]">
                       {note.target}
                     </span>
                     <span className="leading-snug break-words">{note.text}</span>

@@ -3,29 +3,27 @@
 import React, { memo, useMemo, useState } from "react";
 import {
   AlertTriangle,
-  CheckCircle2,
   ChevronDown,
-  ClipboardCopy,
   Crosshair,
   Radar,
   Shield,
   ShieldAlert,
   Sparkles,
-  Trophy,
 } from "lucide-react";
 import { ChampAvatar, ChampSplashBackdrop } from "../ChampAvatar";
-import {
-  shortTeamLabel,
-  type CoachFocusAwareSuggestion,
-  type CompWinConditionRead,
-  type DeniedFallbackAlert,
-  type FiveAxisCompAudit,
-  type PickStealRisk,
-  type RolePriorityAdvisorReport,
-  type TurnCalibrationReceipt,
-  type TwoPlyReplyRead,
+import type {
+  Bot2v2MatchupRead,
+  CoachFocusAwareSuggestion,
+  DeniedFallbackAlert,
+  DraftVerdict,
+  FiveAxisCompAudit,
+  PickStealRisk,
+  RolePriorityAdvisorReport,
+  TurnCalibrationReceipt,
+  TwoPlyReplyRead,
 } from "@/lib/pro-coach";
-import { possessive, roleLabel, t } from "@/lib/i18n";
+import { DraftVerdictCard } from "./DraftVerdictCard";
+import { plainTag, plainTurnLabel, possessive, roleLabel, t } from "@/lib/i18n";
 import type {
   DraftModelBundle,
   DraftTurnSlot,
@@ -62,7 +60,8 @@ interface AiCallCardProps {
   seriesFormat?: "bo1" | "bo3" | "bo5";
   seriesScore?: { our: number; opp: number };
   fiveAxis?: FiveAxisCompAudit;
-  winCondition?: CompWinConditionRead;
+  verdict?: DraftVerdict;
+  bot2v2Read?: Bot2v2MatchupRead | null;
   onCopyDraftReview?: () => void;
   ourTeam?: TeamDossier;
   oppTeam?: TeamDossier;
@@ -134,7 +133,7 @@ function buildPlainCoachSentences(params: {
   if (rec.banPlanReason) sentences.push(`Ban plan: ${rec.banPlanReason}.`);
   if (!rec.banPlanReason && rec.tags.includes("Comp Deny") && rec.reason) {
     const trimmed = rec.reason.trim();
-    sentences.push(/[.!?]$/.test(trimmed) ? `Comp Deny: ${trimmed}` : `Comp Deny: ${trimmed}.`);
+    sentences.push(/[.!?]$/.test(trimmed) ? `Breaks their comp: ${trimmed}` : `Breaks their comp: ${trimmed}.`);
   }
 
   const isPositiveSynergy = (sp: DraftModelBundle["synergy_pairs"][number]) =>
@@ -418,7 +417,8 @@ export const AiCallCard = memo(function AiCallCard({
   seriesFormat = "bo5",
   seriesScore = { our: 0, opp: 0 },
   fiveAxis,
-  winCondition,
+  verdict,
+  bot2v2Read,
   onCopyDraftReview,
   ourTeam,
   oppTeam,
@@ -439,6 +439,34 @@ export const AiCallCard = memo(function AiCallCard({
 
   const isBanTurn = activeSlot?.type === "ban";
   const hasTwoPlyEv = isOurTurn && slotSuggestions.some((s) => s.twoPly !== undefined);
+  const rankedByReply = rankMode === "ev" && hasTwoPlyEv;
+  const rankOptions = [
+    ...(
+      [
+        ["Meta", 10, comfortSlider < 35, "Rank toward current patch priority"],
+        ["Balanced", 50, comfortSlider >= 35 && comfortSlider <= 65, "Verified default mix"],
+        ["Comfort", 90, comfortSlider > 65, "Rank toward each player's proven pool"],
+      ] as const
+    ).map(([label, value, inRange, title]) => ({
+      label: label as string,
+      title: title as string,
+      active: !rankedByReply && inRange,
+      disabled: false,
+      onSelect: () => {
+        setRankMode("policy");
+        onComfortSliderChange?.(value);
+      },
+    })),
+    {
+      label: "Best vs reply",
+      title: hasTwoPlyEv
+        ? "Rank by our Win% after their best reply"
+        : "Available on our turns, once replies can be simulated",
+      active: rankedByReply,
+      disabled: !hasTwoPlyEv,
+      onSelect: () => setRankMode("ev"),
+    },
+  ];
   // Single Source of Truth: DraftCockpitView already ranks `slotSuggestions` via
   // `computeCockpitHeroPipeline`, keeping #1 synced with 2-Ply, Steal Risk, Calibration & Print!
   const orderedSuggestions = slotSuggestions;
@@ -567,211 +595,21 @@ export const AiCallCard = memo(function AiCallCard({
   }
 
   if (isDraftComplete || !activeSlot || !topRec) {
-    const ourLabel = shortTeamLabel(ourTeam, oppTeam, "Us");
-    const oppLabel = shortTeamLabel(oppTeam, ourTeam, "Opp");
-    const verdictToneCls =
-      fiveAxis?.verdictTone === "our"
-        ? "border-[#10B981]/35 bg-[#10B981]/12 text-[#6EE7B7]"
-        : fiveAxis?.verdictTone === "opp"
-          ? "border-[#F43F5E]/35 bg-[#F43F5E]/12 text-[#FDA4AF]"
-          : "border-[#38BDF8]/30 bg-[#38BDF8]/12 text-[#7DD3FC]";
-
     return (
-      <div
-        data-tour="draft-ai-call"
-        className="scroll-mt-24 bento-card rounded-[24px] p-5 space-y-4 border-[#38BDF8]/30"
-      >
-        {/* Top Verdict & Action Row */}
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1 min-w-0">
-            <div className="inline-flex items-center gap-2 font-broadcast text-[24px] font-bold uppercase text-white leading-none">
-              <Trophy className="h-5 w-5 text-[#38BDF8]" />
-              <span>Game {gameNumber} Post-Draft Verdict</span>
-            </div>
-            {fiveAxis && (
-              <div
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11.5px] font-semibold ${verdictToneCls}`}
-              >
-                <span>{fiveAxis.verdictHeadline}</span>
-              </div>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            {onCopyDraftReview && (
-              <button
-                type="button"
-                onClick={onCopyDraftReview}
-                className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-white/[0.14] bg-white/[0.06] px-2.5 py-1.5 text-[11.5px] font-semibold text-white whitespace-nowrap hover:bg-white/[0.14] cursor-pointer"
-              >
-                <ClipboardCopy className="h-3.5 w-3.5 text-[#38BDF8]" />
-                <span>{t(locale, "draft_review_copy_btn")}</span>
-              </button>
-            )}
-            {(() => {
-              const winsToClinch = seriesFormat === "bo1" ? 1 : seriesFormat === "bo3" ? 2 : 3;
-              const isSeriesOver =
-                seriesScore.our >= winsToClinch || seriesScore.opp >= winsToClinch;
-              if (isSeriesOver) {
-                const weWonSeries = seriesScore.our >= winsToClinch;
-                return (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span
-                      data-testid="series-complete-badge"
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11.5px] font-bold ${
-                        weWonSeries
-                          ? "border-[#10B981]/40 bg-[#10B981]/18 text-[#6EE7B7]"
-                          : "border-[#F43F5E]/40 bg-[#F43F5E]/18 text-[#FDA4AF]"
-                      }`}
-                    >
-                      <CheckCircle2 className="h-4 w-4" />
-                      <span>
-                        {seriesFormat.toUpperCase()} Series Complete ({seriesScore.our}–{seriesScore.opp})
-                      </span>
-                    </span>
-                    {onResetSeries && (
-                      <button
-                        type="button"
-                        onClick={onResetSeries}
-                        className="tactical-btn rounded-xl border border-white/[0.16] bg-white/[0.08] px-2.5 py-1.5 text-[11.5px] font-semibold text-white hover:bg-white/[0.16] cursor-pointer"
-                      >
-                        New Series
-                      </button>
-                    )}
-                  </div>
-                );
-              }
-              return (
-                <>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onOpenTransitionModal ? onOpenTransitionModal(true) : onCompleteGame(true)
-                    }
-                    className="tactical-btn rounded-xl bg-[#10B981]/20 border border-[#10B981]/35 px-2.5 py-1.5 text-[11.5px] font-semibold text-[#34D399] whitespace-nowrap hover:bg-[#10B981]/30 cursor-pointer"
-                  >
-                    {t(locale, "next_game_our_win")}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onOpenTransitionModal ? onOpenTransitionModal(false) : onCompleteGame(false)
-                    }
-                    className="tactical-btn rounded-xl bg-[#F43F5E]/18 border border-[#F43F5E]/35 px-2.5 py-1.5 text-[11.5px] font-semibold text-[#FDA4AF] whitespace-nowrap hover:bg-[#F43F5E]/28 cursor-pointer"
-                  >
-                    {t(locale, "next_game_opp_win")}
-                  </button>
-                </>
-              );
-            })()}
-          </div>
-        </div>
-
-        {/* 5-Axis Pro Comp Scorecard (Always Emerald = Our Edge, Crimson = Opp Edge regardless of Blue/Red map side) */}
-        {fiveAxis && fiveAxis.ready && (
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 tabular-nums">
-            {fiveAxis.axes.map((ax) => {
-              const ourBorder = "border-[#10B981]/40 bg-[#10B981]/[0.09]";
-              const oppBorder = "border-[#F43F5E]/40 bg-[#F43F5E]/[0.09]";
-              const ourNumText = "text-[#6EE7B7]";
-              const oppNumText = "text-[#FDA4AF]";
-              const ourBarBg = "bg-[#10B981]";
-              const oppBarBg = "bg-[#F43F5E]";
-              return (
-              <div
-                key={ax.key}
-                className={`rounded-xl border px-2.5 py-2 space-y-1.5 ${
-                  ax.winner === "ours"
-                    ? ourBorder
-                    : ax.winner === "opp"
-                      ? oppBorder
-                      : "border-white/[0.08] bg-white/[0.025]"
-                }`}
-              >
-                <div className="text-[10px] font-semibold uppercase tracking-wide text-[#94A3B8]">
-                  {ax.label}
-                </div>
-                <div className="flex items-center justify-between gap-1 font-mono text-[12.5px] font-bold">
-                  <span className={ax.winner === "ours" ? ourNumText : "text-white"}>
-                    {ax.ourScore.toFixed(1)}
-                  </span>
-                  <span className="text-[9.5px] font-normal text-[#64748B] shrink-0">vs</span>
-                  <span className={ax.winner === "opp" ? oppNumText : "text-[#CBD5E1]"}>
-                    {ax.oppScore.toFixed(1)}
-                  </span>
-                </div>
-                <div className="space-y-1">
-                  <div className="h-1 w-full rounded-full bg-white/[0.08] overflow-hidden">
-                    <div
-                      className={`h-full rounded-full ${ourBarBg}`}
-                      style={{ width: `${Math.min(100, ax.ourScore * 10)}%` }}
-                    />
-                  </div>
-                  <div className="h-1 w-full rounded-full bg-white/[0.08] overflow-hidden">
-                    <div
-                      className={`h-full rounded-full ${oppBarBg}`}
-                      style={{ width: `${Math.min(100, ax.oppScore * 10)}%` }}
-                    />
-                  </div>
-                </div>
-              </div>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Execution Difficulty + Win Condition + Structural Red Flags */}
-        {fiveAxis && fiveAxis.ready && (
-          <div className="space-y-2 border-t border-white/[0.07] pt-3 text-[11.5px]">
-            {winCondition && winCondition.ready && (
-              <p className="text-[12px] text-[#E2E8F0]">
-                <strong className="text-white">{winCondition.headline}</strong>
-              </p>
-            )}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2 text-[#CBD5E1]">
-                <span className="rounded-lg bg-white/[0.05] border border-white/[0.08] px-2 py-0.5">
-                  <strong className="text-[#7DD3FC]">{ourLabel}:</strong>{" "}
-                  {fiveAxis.executionDifficulty.oursLabel}
-                </span>
-                <span className="rounded-lg bg-white/[0.05] border border-white/[0.08] px-2 py-0.5">
-                  <strong className="text-[#FDA4AF]">{oppLabel}:</strong>{" "}
-                  {fiveAxis.executionDifficulty.oppLabel}
-                </span>
-                {fiveAxis.synergyAudit?.ready && (() => {
-                  const synDiff =
-                    fiveAxis.synergyAudit.ours.score - fiveAxis.synergyAudit.opp.score;
-                  const synCls =
-                    synDiff >= 0.5
-                      ? "bg-[#10B981]/12 border-[#10B981]/30 text-[#6EE7B7]"
-                      : synDiff <= -0.5
-                        ? "bg-[#F43F5E]/14 border-[#F43F5E]/35 text-[#FDA4AF]"
-                        : "bg-white/[0.06] border-white/15 text-[#CBD5E1]";
-                  return (
-                    <span className={`rounded-lg border px-2 py-0.5 font-mono text-[11px] tabular-nums ${synCls}`}>
-                      5v5 Synergy: {fiveAxis.synergyAudit.ours.score.toFixed(1)} vs{" "}
-                      {fiveAxis.synergyAudit.opp.score.toFixed(1)}
-                    </span>
-                  );
-                })()}
-              </div>
-              {fiveAxis.redFlags.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {fiveAxis.redFlags.slice(0, 3).map((rf) => (
-                    <span
-                      key={`${rf.side}-${rf.label}`}
-                      className="inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-amber-500/14 px-2 py-0.5 text-[10.5px] font-semibold text-amber-200"
-                    >
-                      <ShieldAlert className="h-3 w-3 shrink-0" />
-                      <span>{rf.label}</span>
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
+      <DraftVerdictCard
+        gameNumber={gameNumber}
+        verdict={verdict}
+        fiveAxis={fiveAxis}
+        bot2v2Read={bot2v2Read}
+        ourTeam={ourTeam}
+        oppTeam={oppTeam}
+        seriesFormat={seriesFormat}
+        seriesScore={seriesScore}
+        onCopyDraftReview={onCopyDraftReview}
+        onResetSeries={onResetSeries}
+        onRecordResult={onOpenTransitionModal ?? onCompleteGame}
+        locale={locale}
+      />
     );
   }
 
@@ -779,7 +617,7 @@ export const AiCallCard = memo(function AiCallCard({
     <div
       data-tour="draft-ai-call"
       className={`obsidian-stage scroll-mt-24 relative overflow-hidden rounded-2xl p-3 sm:p-3.5 flex flex-col justify-between gap-2 ${
-        detailsOpen ? "" : "sm:h-[252px]"
+        detailsOpen ? "" : "sm:h-[272px]"
       }`}
     >
       <div
@@ -809,7 +647,7 @@ export const AiCallCard = memo(function AiCallCard({
               }`}
             />
             {isBanTurn && (
-              <span className="pointer-events-none absolute -bottom-1 -right-1 rounded bg-[#DC2626] px-1 py-px font-mono text-[8px] font-black uppercase tracking-wider text-white shadow">
+              <span className="pointer-events-none absolute -bottom-1 -right-1 rounded bg-[#DC2626] px-1 py-px font-mono text-[12px] font-black uppercase tracking-wider text-white shadow">
                 BAN
               </span>
             )}
@@ -818,7 +656,7 @@ export const AiCallCard = memo(function AiCallCard({
             {/* Fixed 1-line Meta Row (22px) — Zero vertical shift across turns */}
             <div className="flex h-[22px] items-center gap-2 flex-nowrap overflow-hidden">
               <span
-                className={`shrink-0 inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider border whitespace-nowrap ${
+                className={`shrink-0 inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] font-bold uppercase border whitespace-nowrap ${
                   isBanTurn
                     ? isOurTurn
                       ? "border-[#EF4444]/40 bg-[#DC2626]/20 text-[#FCA5A5]"
@@ -839,18 +677,21 @@ export const AiCallCard = memo(function AiCallCard({
                     ? t(locale, "top_pick_call")
                     : "OPPONENT LIKELY PICK"}
               </span>
-              <span className="truncate text-[11.5px] font-medium text-[#CBD5E1] min-w-0">
-                {roleLabel(topRec.role, locale)} · {actingTeam.team_name} ({activeSlot.label})
+              <span
+                title={`${actingTeam.team_name}, ${plainTurnLabel(activeSlot.label)}, ${roleLabel(topRec.role, locale)}`}
+                className="truncate text-[12px] font-medium text-[#CBD5E1] min-w-0"
+              >
+                {actingTeam.team_name} · {plainTurnLabel(activeSlot.label)}
               </span>
               {topRec.ownComfortWarning ? (
-                <span className="shrink-0 truncate max-w-[180px] rounded-full bg-amber-500/20 border border-amber-400/35 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
+                <span className="shrink-0 truncate max-w-[180px] rounded-full bg-amber-500/20 border border-amber-400/35 px-2 py-0.5 text-[12px] font-semibold text-amber-200">
                   {topRec.ownComfortWarning}
                 </span>
               ) : (
                 !isBanTurn &&
                 topRec.rosterFit && (
                   <span
-                    className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                    className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[12px] font-semibold ${
                       topRec.rosterFit.status === "proven_comfort"
                         ? "bg-[#059669]/25 text-[#6EE7B7]"
                         : topRec.rosterFit.status === "low_wr_comfort" ||
@@ -866,7 +707,7 @@ export const AiCallCard = memo(function AiCallCard({
             </div>
 
             {/* Fixed 1-line Champion Headline + Priority Tags (36px) — Zero wrapping, zero height jumping */}
-            <div className="flex h-[36px] items-center gap-2 flex-nowrap overflow-hidden">
+            <div className="flex h-[66px] flex-wrap content-start sm:h-[36px] items-center gap-x-2 gap-y-1.5 sm:flex-nowrap overflow-hidden">
               <h2 className="m-0 shrink-0 font-broadcast text-[28px] sm:text-[32px] font-black uppercase tracking-tight text-white leading-none">
                 {topRec.champion}
               </h2>
@@ -874,7 +715,7 @@ export const AiCallCard = memo(function AiCallCard({
                 title={`Single-turn softmax probability across all open champions (${(topRec.probability * 100).toFixed(1)}%) — recalculates live after every ban and pick.`}
                 data-testid="imitation-probability"
                 className={`shrink-0 font-mono text-[#CBD5E1] tabular-nums cursor-help ${
-                  isBanTurn && isOurTurn ? "text-[11px] font-medium" : "text-[15px] font-bold"
+                  isBanTurn && isOurTurn ? "text-[12px] font-medium" : "text-[15px] font-bold"
                 }`}
               >
                 {isBanTurn && isOurTurn ? "Teams like us usually ban · " : ""}
@@ -887,7 +728,7 @@ export const AiCallCard = memo(function AiCallCard({
                   badges.push(
                     <span
                       key="scrim"
-                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-[#A78BFA]/45 bg-[#A78BFA]/22 px-2 py-0.5 text-[10px] font-bold text-[#EDE9FE]"
+                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-[#A78BFA]/45 bg-[#A78BFA]/22 px-2 py-0.5 text-[12px] font-bold text-[#EDE9FE]"
                     >
                       <Radar className="h-3 w-3 text-[#C4B5FD]" />
                       {topRec.scrimAlert.threat === "must_ban"
@@ -902,7 +743,7 @@ export const AiCallCard = memo(function AiCallCard({
                       key="pinch"
                       data-testid="fearless-pinch-ban-badge"
                       title={topRec.fearlessBanNote ?? topRec.reason}
-                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-[#F59E0B]/50 bg-[#D97706]/25 px-2 py-0.5 text-[10px] font-bold text-[#FDE68A]"
+                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-[#F59E0B]/50 bg-[#D97706]/25 px-2 py-0.5 text-[12px] font-bold text-[#FDE68A]"
                     >
                       <Sparkles className="h-3 w-3 text-[#FBBF24]" />
                       <span>Fearless Pinch</span>
@@ -915,7 +756,7 @@ export const AiCallCard = memo(function AiCallCard({
                       key="choke"
                       data-testid="class-choke-ban-badge"
                       title={topRec.fearlessBanNote ?? topRec.reason}
-                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-[#A78BFA]/50 bg-[#7C3AED]/25 px-2 py-0.5 text-[10px] font-bold text-[#EDE9FE]"
+                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-[#A78BFA]/50 bg-[#7C3AED]/25 px-2 py-0.5 text-[12px] font-bold text-[#EDE9FE]"
                     >
                       <Crosshair className="h-3 w-3 text-[#C4B5FD]" />
                       <span>Class Choke</span>
@@ -927,10 +768,10 @@ export const AiCallCard = memo(function AiCallCard({
                     <span
                       key="compdeny"
                       title={topRec.reason}
-                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-[#38BDF8]/45 bg-[#0284C7]/25 px-2 py-0.5 text-[10px] font-bold text-[#BAE6FD]"
+                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-[#38BDF8]/45 bg-[#0284C7]/25 px-2 py-0.5 text-[12px] font-bold text-[#BAE6FD]"
                     >
                       <Crosshair className="h-3 w-3 text-[#7DD3FC]" />
-                      <span>Comp Deny</span>
+                      <span>{plainTag("Comp Deny")}</span>
                     </span>
                   );
                 }
@@ -939,7 +780,7 @@ export const AiCallCard = memo(function AiCallCard({
                     <span
                       key="combo"
                       title={topRec.reason}
-                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-[#F59E0B]/45 bg-[#D97706]/25 px-2 py-0.5 text-[10px] font-bold text-[#FDE68A]"
+                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-[#F59E0B]/45 bg-[#D97706]/25 px-2 py-0.5 text-[12px] font-bold text-[#FDE68A]"
                     >
                       <Sparkles className="h-3 w-3 text-[#FBBF24]" />
                       <span>Combo Breaker</span>
@@ -955,7 +796,7 @@ export const AiCallCard = memo(function AiCallCard({
                     <span
                       key="protect"
                       title={topRec.reason}
-                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-[#10B981]/45 bg-[#059669]/25 px-2 py-0.5 text-[10px] font-bold text-[#A7F3D0]"
+                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-[#10B981]/45 bg-[#059669]/25 px-2 py-0.5 text-[12px] font-bold text-[#A7F3D0]"
                     >
                       <Shield className="h-3 w-3 text-[#34D399]" />
                       <span>{isOurTurn ? "Protect Pick" : "Protects Their Pick"}</span>
@@ -967,7 +808,7 @@ export const AiCallCard = memo(function AiCallCard({
                     <span
                       key="steal"
                       title={stealRisk.detail}
-                      className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold tracking-tight ${
+                      className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[12px] font-bold tracking-tight ${
                         stealRisk.level === "lock_now"
                           ? "border-[#FB7185]/45 bg-[#E11D48]/25 text-[#FECDD3]"
                           : stealRisk.level === "contested"
@@ -996,7 +837,7 @@ export const AiCallCard = memo(function AiCallCard({
                         topRec.compGuardNote ??
                         "Structural Comp Guard adjusted this pick on top of the Fearless FISTA+GBDT model to protect team composition balance."
                       }
-                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full bg-[#38BDF8]/18 border border-[#38BDF8]/35 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#7DD3FC]"
+                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full bg-[#38BDF8]/18 border border-[#38BDF8]/35 px-2 py-0.5 font-mono text-[12px] font-semibold text-[#7DD3FC]"
                     >
                       <Shield className="h-3 w-3" />
                       Comp Guard
@@ -1007,7 +848,7 @@ export const AiCallCard = memo(function AiCallCard({
                   badges.push(
                     <span
                       key="cgwarn"
-                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-[#FB7185]/45 bg-[#E11D48]/22 px-2 py-0.5 text-[10px] font-bold text-[#FECDD3]"
+                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-[#FB7185]/45 bg-[#E11D48]/22 px-2 py-0.5 text-[12px] font-bold text-[#FECDD3]"
                     >
                       <ShieldAlert className="h-3 w-3 text-[#FB7185]" />
                       <span>{topRec.compGuardWarning}</span>
@@ -1018,7 +859,7 @@ export const AiCallCard = memo(function AiCallCard({
                   badges.push(
                     <span
                       key="focus"
-                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-amber-400/45 bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-200"
+                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-amber-400/45 bg-amber-500/20 px-2 py-0.5 text-[12px] font-bold text-amber-200"
                     >
                       <Crosshair className="h-3 w-3 text-amber-300" />
                       <span>Coach Focus</span>
@@ -1030,7 +871,7 @@ export const AiCallCard = memo(function AiCallCard({
                     <span
                       key="trap"
                       title={topRec.lowWrTrapWarning}
-                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-amber-400/45 bg-amber-500/18 px-2 py-0.5 text-[10px] font-bold text-amber-200"
+                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-amber-400/45 bg-amber-500/18 px-2 py-0.5 text-[12px] font-bold text-amber-200"
                     >
                       <AlertTriangle className="h-3 w-3 text-amber-300" />
                       <span>Trap — Leave Open</span>
@@ -1042,7 +883,7 @@ export const AiCallCard = memo(function AiCallCard({
                     <span
                       key="volatile"
                       title={topRec.volatileBlindWarning}
-                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full bg-amber-500/20 border border-amber-400/35 px-2 py-0.5 text-[10px] font-bold text-amber-200"
+                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full bg-amber-500/20 border border-amber-400/35 px-2 py-0.5 text-[12px] font-bold text-amber-200"
                     >
                       <AlertTriangle className="h-3 w-3 shrink-0 text-amber-300" />
                       <span>Volatile Blind</span>
@@ -1053,7 +894,7 @@ export const AiCallCard = memo(function AiCallCard({
                   badges.push(
                     <span
                       key="syn"
-                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-[#10B981]/40 bg-[#059669]/22 px-2 py-0.5 text-[10px] font-bold text-[#6EE7B7]"
+                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-[#10B981]/40 bg-[#059669]/22 px-2 py-0.5 text-[12px] font-bold text-[#6EE7B7]"
                     >
                       <Sparkles className="h-3 w-3 text-[#34D399]" />
                       <span>{topRec.synergyBadges[0]}</span>
@@ -1069,7 +910,7 @@ export const AiCallCard = memo(function AiCallCard({
                       <span
                         key="safe"
                         title={`Opponent dominates this champion far more than ${actingLineup[topRec.role]?.player_name ?? "our starter"} (${ownRoleHit.wins}W–${ownRoleHit.games - ownRoleHit.wins}L, ${Math.round(ownRoleHit.raw_wr * 100)}%)`}
-                        className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full bg-[#38BDF8]/18 border border-[#38BDF8]/35 px-2 py-0.5 text-[10px] font-semibold text-[#7DD3FC]"
+                        className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full bg-[#38BDF8]/18 border border-[#38BDF8]/35 px-2 py-0.5 text-[12px] font-semibold text-[#7DD3FC]"
                       >
                         <Shield className="h-3 w-3" />
                         Opp Threat &gt; Own Pool
@@ -1077,7 +918,7 @@ export const AiCallCard = memo(function AiCallCard({
                     ) : (
                       <span
                         key="safe"
-                        className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full bg-[#059669]/22 border border-[#10B981]/30 px-2 py-0.5 text-[10px] font-semibold text-[#6EE7B7]"
+                        className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full bg-[#059669]/22 border border-[#10B981]/30 px-2 py-0.5 text-[12px] font-semibold text-[#6EE7B7]"
                       >
                         <Shield className="h-3 w-3" />
                         {t(locale, "safe_to_ban_badge")}
@@ -1089,7 +930,7 @@ export const AiCallCard = memo(function AiCallCard({
                   badges.push(
                     <span
                       key="fpop"
-                      className="shrink-0 whitespace-nowrap rounded-full bg-white/10 px-2 py-0.5 text-[10px] text-[#E2E8F0]"
+                      className="shrink-0 whitespace-nowrap rounded-full bg-white/10 px-2 py-0.5 text-[12px] text-[#E2E8F0]"
                     >
                       FP1 Open-OP Preserved
                     </span>
@@ -1105,8 +946,8 @@ export const AiCallCard = memo(function AiCallCard({
               {plainSentences.slice(0, 2).join(" ")}
             </div>
 
-            {/* Exact-Height Single-Line 2-Ply & Next-Turn Impact Slot (26px) — Zero vertical jumping! */}
-            <div className="h-[26px] flex items-center gap-1.5 overflow-hidden">
+            {/* Exact-Height two-line best-reply slot (38px) — Zero vertical jumping! */}
+            <div data-testid="best-reply-slot" className="h-[38px] overflow-hidden text-[12px] leading-[18px]">
               {isOurTurn && topRec.twoPly ? (() => {
                 const evPeers = orderedSuggestions
                   .slice(0, 5)
@@ -1119,74 +960,47 @@ export const AiCallCard = memo(function AiCallCard({
                   : rawEv >= Math.max(...evPeers)
                     ? "No option gains here; this one costs least"
                     : isBanTurn
-                      ? `Called for ${topRec.tags[0] ?? "the reason above"}, not for Win%`
+                      ? `Called for ${topRec.tags[0] ? plainTag(topRec.tags[0]) : "the reason above"}, not for Win%`
                       : "Called for fit and comp, not for Win%";
                 return (
-                  <div
+                  <p
                     data-testid="two-ply-ev-chip"
-                    title={twoPlyReply?.headline ?? `2-Ply Expectimax impact: ${rawEv >= 0 ? "+" : ""}${rawEv.toFixed(1)}%`}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 font-mono text-[10.5px] tabular-nums max-w-full truncate ${
-                      rawEv >= 0.4
-                        ? "border-[#10B981]/35 bg-[#10B981]/12 text-[#A7F3D0]"
-                        : rawEv <= -0.4
-                          ? "border-[#F43F5E]/35 bg-[#F43F5E]/12 text-[#FECDD3]"
-                          : "border-[#38BDF8]/30 bg-[#38BDF8]/10 text-[#E0F2FE]"
-                    }`}
+                    title={twoPlyReply?.headline ?? `Win% change after their best reply: ${rawEv >= 0 ? "+" : ""}${rawEv.toFixed(1)}%`}
+                    className="m-0 line-clamp-2 text-[#CBD5E1]"
                   >
-                    <span className="shrink-0 rounded bg-white/12 px-1 py-px text-[9px] font-bold uppercase tracking-wide text-[#7DD3FC]">
-                      2-Ply
-                    </span>
-                    <strong className="shrink-0 text-white">
+                    <span className="font-semibold text-[#7DD3FC]">After their best reply</span>{" "}
+                    <strong
+                      className={`tabular-nums ${
+                        rawEv >= 0.4 ? "text-[#6EE7B7]" : rawEv <= -0.4 ? "text-[#FDA4AF]" : "text-white"
+                      }`}
+                    >
                       {`${rawEv >= 0 ? "+" : ""}${rawEv.toFixed(1)}%`}
                     </strong>
-                    <span className="truncate font-sans text-[11px] text-[#CBD5E1]">
-                      {isNegative
-                        ? `· ${negativeReason}`
-                        : twoPlyReply
-                        ? `· ${twoPlyReply.headline}`
-                        : topRec.twoPly.worstReplyChamp
-                          ? `· ${isBanTurn ? "Pivot" : "Reply"}: ${topRec.twoPly.worstReplySlotLabel} ${topRec.twoPly.worstReplyChamp}`
-                          : ""}
-                    </span>
-                  </div>
+                    {isNegative ? ` · ${negativeReason}.` : ""}
+                    {topRec.twoPly.worstReplyChamp
+                      ? ` · Expect ${topRec.twoPly.worstReplyChamp} (${plainTurnLabel(topRec.twoPly.worstReplySlotLabel)}).`
+                      : ""}
+                  </p>
                 );
               })() : isOurTurn && twoPlyReply ? (
-                <div
-                  title={twoPlyReply.headline}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.04] px-2 py-0.5 text-[11px] text-[#CBD5E1] max-w-full truncate"
-                >
-                  <span className="shrink-0 rounded bg-white/10 px-1 py-px font-mono text-[9px] font-bold uppercase text-[#94A3B8]">
-                    2-Ply
-                  </span>
-                  <span className="truncate">{twoPlyReply.headline}</span>
-                </div>
+                <p title={twoPlyReply.headline} className="m-0 line-clamp-2 text-[#CBD5E1]">
+                  <span className="font-semibold text-[#7DD3FC]">After their best reply</span> · {twoPlyReply.headline}
+                </p>
               ) : pinchRescueOpt ? (
-                <div
-                  data-testid="pick-pinch-rescue-strip"
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/14 px-2 py-0.5 text-[11px] text-amber-100 max-w-full truncate"
-                >
-                  <span className="shrink-0 rounded bg-amber-400/25 px-1 py-px font-mono text-[9px] font-bold uppercase text-amber-200">
-                    Pinch Rescue
-                  </span>
-                  <span className="truncate">
-                    {pinchRescueOpt.playerName} down to {pinchRescueOpt.remainingComfort ?? 0} comfort — lock <strong>{pinchRescueOpt.champion}</strong>
-                  </span>
-                </div>
+                <p data-testid="pick-pinch-rescue-strip" className="m-0 line-clamp-2 text-amber-100">
+                  <span className="font-semibold text-amber-200">Pinch Rescue</span> · {pinchRescueOpt.playerName} down to{" "}
+                  {pinchRescueOpt.remainingComfort ?? 0} comfort — lock <strong>{pinchRescueOpt.champion}</strong>
+                </p>
               ) : (
-                <div className="inline-flex items-center gap-1.5 text-[10.5px] font-mono text-[#94A3B8] truncate">
-                  <span className="rounded bg-white/10 px-1 py-px text-[9px] font-bold uppercase text-[#CBD5E1]">
-                    2-Ply
-                  </span>
-                  <span className="truncate">
-                    {turnCalibration?.fullReceipt ?? "Calibrated 2026 FISTA+GBDT live draft engine"}
-                  </span>
-                </div>
+                <p className="m-0 line-clamp-2 text-[#94A3B8]">
+                  {turnCalibration?.fullReceipt ?? "Calibrated 2026 FISTA+GBDT live draft engine"}
+                </p>
               )}
             </div>
 
-            {/* Exact-Height Single-Line Controls Row (26px) — Zero wrapping, zero vertical shift! */}
-            <div className="h-[26px] flex items-center justify-between gap-2 flex-nowrap overflow-hidden">
-              <div className="flex items-center gap-2 min-w-0 flex-nowrap overflow-hidden">
+            {/* Fixed-height controls row (one line; two on a phone) — Zero wrapping, zero vertical shift! */}
+            <div className="h-[74px] sm:h-[26px] flex flex-col sm:flex-row sm:items-center justify-between gap-0.5 sm:gap-2 overflow-hidden">
+              <div className="flex items-center gap-2 min-w-0">
                 {topRec.factors && topRec.factors.length > 0 && (
                   <button
                     type="button"
@@ -1194,7 +1008,7 @@ export const AiCallCard = memo(function AiCallCard({
                     aria-expanded={detailsOpen}
                     aria-label={t(locale, "draft_model_details_toggle")}
                     title={t(locale, "draft_model_details_toggle")}
-                    className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 text-[10.5px] font-medium text-[#94A3B8] hover:text-white cursor-pointer"
+                    className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 text-[12px] font-medium text-[#94A3B8] hover:text-white cursor-pointer"
                   >
                     <span>Factors</span>
                     <ChevronDown
@@ -1207,7 +1021,7 @@ export const AiCallCard = memo(function AiCallCard({
                 {deniedFallbacks && deniedFallbacks.length > 0 && (
                   <span
                     title="Opponent priority picks denied — check Enemy Pivot Watch in the Comp Audit dock below"
-                    className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-amber-500/15 px-2 py-px font-mono text-[9.5px] font-bold text-amber-200"
+                    className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-amber-500/15 px-2 py-px font-mono text-[12px] font-bold text-amber-200"
                   >
                     <Radar className="h-2.5 w-2.5" />
                     <span>{deniedFallbacks.length} Pivot{deniedFallbacks.length > 1 ? "s" : ""} ↓</span>
@@ -1215,73 +1029,52 @@ export const AiCallCard = memo(function AiCallCard({
                 )}
               </div>
               <div className="flex items-center gap-1.5 shrink-0 flex-nowrap">
-                {hasTwoPlyEv && (
-                  <div
-                    role="group"
-                    aria-label="Ranking mode"
-                    className="inline-flex items-center gap-0.5 rounded-lg border border-white/[0.12] bg-black/40 p-0.5 text-[10px] font-semibold whitespace-nowrap"
-                  >
-                    {(
-                      [
-                        ["policy", "Model"],
-                        ["ev", "Best vs Reply"],
-                      ] as const
-                    ).map(([mode, lbl]) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        aria-pressed={rankMode === mode}
-                        onClick={() => setRankMode(mode)}
-                        className={`tactical-btn rounded-md px-2 py-0.5 cursor-pointer ${
-                          rankMode === mode
-                            ? mode === "ev"
-                              ? "bg-[#0284C7] text-white"
-                              : "bg-white/18 text-white"
-                            : "text-[#94A3B8] hover:text-white"
-                        }`}
-                      >
-                        {lbl}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                {onComfortSliderChange && (
-                  <div
-                    role="group"
-                    aria-label="Recommendation bias"
-                    className="inline-flex items-center gap-0.5 rounded-lg border border-white/[0.12] bg-black/40 p-0.5 text-[10px] font-semibold whitespace-nowrap"
-                  >
-                    {(
-                      [
-                        [10, "Meta", comfortSlider < 35],
-                        [50, "Balanced", comfortSlider >= 35 && comfortSlider <= 65],
-                        [90, "Comfort", comfortSlider > 65],
-                      ] as const
-                    ).map(([val, lbl, active]) => (
-                      <button
-                        key={lbl}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => onComfortSliderChange(val)}
-                        className={`tactical-btn rounded-md px-2 py-0.5 cursor-pointer ${
-                          active
-                            ? val === 10
-                              ? "bg-[#2563EB] text-white"
-                              : val === 90
-                                ? "bg-[#059669] text-white"
-                                : "bg-white/18 text-white"
-                            : "text-[#94A3B8] hover:text-white"
-                        }`}
-                      >
-                        {lbl}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                <span className="hidden sm:inline text-[12px] text-[#94A3B8]">Rank by</span>
+                <div
+                  role="group"
+                  aria-label="Rank by"
+                  className="inline-flex items-center gap-0.5 rounded-lg border border-white/[0.12] bg-black/40 p-0.5 text-[12px] font-semibold whitespace-nowrap"
+                >
+                  {rankOptions.map(({ label, active, disabled, title, onSelect }) => (
+                    <button
+                      key={label}
+                      type="button"
+                      aria-pressed={active}
+                      disabled={disabled}
+                      title={title}
+                      onClick={onSelect}
+                      className={`tactical-btn min-h-[36px] sm:min-h-0 rounded-md px-1.5 sm:px-2 py-0.5 leading-[18px] cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 ${
+                        active ? "bg-white text-[#05070B]" : "text-[#CBD5E1] hover:text-white"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
             {topRec.factors && topRec.factors.length > 0 && detailsOpen && (
-              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 font-mono text-[10px] tabular-nums">
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 font-mono text-[12px] tabular-nums">
+                {onComfortSliderChange && (
+                  <label className="mr-2 inline-flex items-center gap-2 text-[12px] text-[#CBD5E1]">
+                    Meta
+                    <input
+                      id="meta-comfort-slider"
+                      name="meta-comfort-slider"
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={comfortSlider}
+                      onChange={(e) => {
+                        setRankMode("policy");
+                        onComfortSliderChange(Number(e.target.value));
+                      }}
+                      aria-label={t(locale, "meta_comfort_slider")}
+                      className="w-24 accent-[#38BDF8]"
+                    />
+                    Comfort {comfortSlider}%
+                  </label>
+                )}
                 {turnCalibration && (
                   <span
                     title={turnCalibration.tooltip}
@@ -1361,24 +1154,24 @@ export const AiCallCard = memo(function AiCallCard({
             />
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-1">
-                <div className="truncate text-[11.5px] font-semibold text-white">
+                <div className="truncate text-[12px] font-semibold text-white">
                   #{idx + 2} {rec.champion}
                 </div>
                 {isBanTurn && rec.tags.includes("Comp Deny") ? (
-                  <span className="shrink-0 font-mono text-[8.5px] font-bold text-[#7DD3FC]">
-                    Comp Deny
+                  <span className="shrink-0 font-mono text-[12px] font-bold text-[#7DD3FC]">
+                    Deny
                   </span>
                 ) : isBanTurn && rec.tags.includes("Combo Breaker") ? (
-                  <span className="shrink-0 font-mono text-[8.5px] font-bold text-[#FDE68A]">
+                  <span className="shrink-0 font-mono text-[12px] font-bold text-[#FDE68A]">
                     Combo
                   </span>
                 ) : isBanTurn && rec.focusNote ? (
-                  <span className="shrink-0 font-mono text-[8.5px] font-bold text-amber-300">
+                  <span className="shrink-0 font-mono text-[12px] font-bold text-amber-300">
                     Focus
                   </span>
                 ) : !isBanTurn && rec.rosterFit && !rec.ownComfortWarning && !rec.scrimAlert && !rec.focusNote ? (
                   <span
-                    className={`shrink-0 font-mono text-[9px] font-semibold ${
+                    className={`shrink-0 font-mono text-[12px] font-semibold ${
                       rec.rosterFit.status === "proven_comfort"
                         ? "text-[#6EE7B7]"
                         : rec.rosterFit.status === "low_wr_comfort" ||
@@ -1397,7 +1190,7 @@ export const AiCallCard = memo(function AiCallCard({
                   </span>
                 ) : null}
               </div>
-              <div className="flex items-center gap-1 whitespace-nowrap overflow-hidden font-mono text-[9.5px] text-[#94A3B8] tabular-nums">
+              <div className="flex items-center gap-1.5 whitespace-nowrap overflow-hidden font-mono text-[12px] text-[#94A3B8] tabular-nums">
                 {rec.ownComfortWarning ? (
                   <span className="truncate text-amber-300 font-semibold">
                     Own pool — protect
@@ -1409,7 +1202,7 @@ export const AiCallCard = memo(function AiCallCard({
                 ) : (
                   <>
                     <span className="shrink-0">
-                      {roleLabel(rec.role, locale)} · {probPct}%
+                      {roleLabel(rec.role, locale)} {probPct}%
                     </span>
                     {isOurTurn && rec.twoPly && (() => {
                       const displayVal = rec.twoPly.expectedDeltaPp;
@@ -1423,7 +1216,7 @@ export const AiCallCard = memo(function AiCallCard({
                                 : "text-[#7DD3FC]"
                           }`}
                         >
-                          · {displayVal >= 0 ? "+" : ""}
+                          {displayVal >= 0 ? "+" : ""}
                           {displayVal.toFixed(1)}%
                         </span>
                       );

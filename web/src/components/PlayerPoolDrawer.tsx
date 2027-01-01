@@ -782,7 +782,7 @@ export function PlayerPoolDrawer({
             <div className="space-y-1 min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <TeamCrest name={team.team_name} region={team.explorer.region} size="xs" />
-                <span className="rounded-md bg-[#0B0F17] px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-white">
+                <span className="rounded-md bg-[#0B0F17] px-2 py-0.5 font-mono text-[12px] font-bold uppercase text-white">
                   {roleLabel(role, locale)}
                 </span>
                 <span className="text-[12px] font-semibold text-[#475467]">
@@ -791,7 +791,7 @@ export function PlayerPoolDrawer({
                 {activeSwap && (
                   <span
                     data-testid="drawer-active-swap-badge"
-                    className="rounded-md border border-[#BAE6FD] bg-[#F0F9FF] px-2 py-0.5 font-mono text-[10px] font-bold text-[#0369A1]"
+                    className="rounded-md border border-[#BAE6FD] bg-[#F0F9FF] px-2 py-0.5 font-mono text-[12px] font-bold text-[#0369A1]"
                   >
                     {activeSwap.kind === "transfer"
                       ? `Try-Out (${activeSwap.sourceTeamName ?? "Pro"})`
@@ -845,7 +845,7 @@ export function PlayerPoolDrawer({
                 <div
                   role="tablist"
                   aria-label="Roster swap mode"
-                  className="inline-flex rounded-lg border border-[#E4E7EC] bg-[#F3F5F8] p-0.5 text-[11px] font-semibold"
+                  className="inline-flex rounded-lg border border-[#E4E7EC] bg-[#F3F5F8] p-0.5 text-[12px] font-semibold"
                 >
                   <button
                     type="button"
@@ -896,7 +896,7 @@ export function PlayerPoolDrawer({
                       setSwapperOpen(false);
                       toast.info(`Restored official starter ${seasonLineup[role]?.player_name}.`);
                     }}
-                    className="font-mono text-[10.5px] font-bold text-[#0284C7] hover:underline cursor-pointer"
+                    className="font-mono text-[12px] font-bold text-[#0284C7] hover:underline cursor-pointer"
                   >
                     Restore {seasonLineup[role]?.player_name}
                   </button>
@@ -928,16 +928,16 @@ export function PlayerPoolDrawer({
                             <div className="truncate text-[12.5px] font-bold text-[#0B0F17]">
                               {subPl.player_name}
                             </div>
-                            <div className="font-mono text-[10px] text-[#667085]">
+                            <div className="font-mono text-[12px] text-[#667085]">
                               {tag} · {subPl.games} games · {countPlayerComfortPicks(subPl)} comfort
                             </div>
                           </div>
-                          <span className="font-mono text-[10px] font-bold text-[#0284C7]">Swap →</span>
+                          <span className="font-mono text-[12px] font-bold text-[#0284C7]">Swap →</span>
                         </button>
                       ))}
                     </div>
                   ) : (
-                    <p className="text-[11.5px] text-[#667085]">
+                    <p className="text-[12px] text-[#667085]">
                       No recorded {team.team_name} substitutes in GRID — switch to{" "}
                       <button
                         type="button"
@@ -979,7 +979,7 @@ export function PlayerPoolDrawer({
                       type="button"
                       aria-pressed={transferSameRoleOnly}
                       onClick={() => setTransferSameRoleOnly((v) => !v)}
-                      className={`rounded-lg border px-2.5 py-1.5 font-mono text-[10.5px] font-bold cursor-pointer ${
+                      className={`rounded-lg border px-2.5 py-1.5 font-mono text-[12px] font-bold cursor-pointer ${
                         transferSameRoleOnly
                           ? "border-[#0284C7] bg-[#F0F9FF] text-[#0369A1]"
                           : "border-[#E4E7EC] bg-[#F8F9FB] text-[#475467]"
@@ -1006,23 +1006,23 @@ export function PlayerPoolDrawer({
                               <span className="truncate text-[12.5px] font-bold text-[#0B0F17]">
                                 {entry.player_name}
                               </span>
-                              <span className="rounded bg-[#F3F5F8] px-1.5 py-px font-mono text-[9.5px] font-bold text-[#475467]">
+                              <span className="rounded bg-[#F3F5F8] px-1.5 py-px font-mono text-[12px] font-bold text-[#475467]">
                                 {entry.team_name} · {entry.region}
                               </span>
                             </div>
-                            <div className="font-mono text-[10px] text-[#667085] tabular-nums">
+                            <div className="font-mono text-[12px] text-[#667085] tabular-nums">
                               {entry.games} games · {Math.round(entry.win_rate * 100)}% WR · GD@14{" "}
                               {fmtGd14(entry.avg_gd14)} · {entry.comfort_count_ge3} comfort
                             </div>
                           </div>
-                          <span className="shrink-0 font-mono text-[10.5px] font-bold text-[#0284C7]">
+                          <span className="shrink-0 font-mono text-[12px] font-bold text-[#0284C7]">
                             {isLoading ? "Loading…" : "Load Pool →"}
                           </span>
                         </button>
                       );
                     })}
                     {transferMatches.length === 0 && (
-                      <div className="px-3 py-3 text-center text-[11.5px] text-[#667085]">
+                      <div className="px-3 py-3 text-center text-[12px] text-[#667085]">
                         No matching pro players found.
                       </div>
                     )}
@@ -1073,7 +1073,7 @@ export function PlayerPoolDrawer({
             className="grid grid-cols-2 sm:grid-cols-4 gap-2 tabular-nums"
           >
             <div className="rounded-xl border border-[#E4E7EC] bg-white px-2.5 py-2">
-              <div className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#667085]">
+              <div className="font-mono text-[12px] font-bold uppercase tracking-wider text-[#667085]">
                 GD@14 (GRID)
               </div>
               <div
@@ -1089,7 +1089,7 @@ export function PlayerPoolDrawer({
               </div>
             </div>
             <div className="rounded-xl border border-[#E4E7EC] bg-white px-2.5 py-2">
-              <div className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#667085]">
+              <div className="font-mono text-[12px] font-bold uppercase tracking-wider text-[#667085]">
                 Draft Role
               </div>
               <div className="mt-0.5 truncate font-mono text-[12.5px] font-extrabold text-[#0B0F17]">
@@ -1097,18 +1097,18 @@ export function PlayerPoolDrawer({
               </div>
             </div>
             <div className="rounded-xl border border-[#E4E7EC] bg-white px-2.5 py-2">
-              <div className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#667085]">
+              <div className="font-mono text-[12px] font-bold uppercase tracking-wider text-[#667085]">
                 Playstyle
               </div>
-              <div className="mt-0.5 font-mono text-[11.5px] font-bold leading-snug text-[#0B0F17] break-words">
+              <div className="mt-0.5 font-mono text-[12px] font-bold leading-snug text-[#0B0F17] break-words">
                 {playstyleText}
               </div>
             </div>
             <div className="rounded-xl border border-[#E4E7EC] bg-white px-2.5 py-2">
-              <div className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#667085]">
+              <div className="font-mono text-[12px] font-bold uppercase tracking-wider text-[#667085]">
                 Fearless Runway
               </div>
-              <div className="mt-0.5 font-mono text-[11.5px] font-extrabold text-[#0284C7] leading-snug">
+              <div className="mt-0.5 font-mono text-[12px] font-extrabold text-[#0284C7] leading-snug">
                 {burnedFearless.length > 0 ? (
                   <span>
                     G{gameNumber}: {openProven} open{" "}
@@ -1195,7 +1195,7 @@ export function PlayerPoolDrawer({
                             <ChampAvatar name={cm.name} ddKey={cm.dd_key} size="xs" className="!h-5 !w-5" />
                             <span>{cm.name}</span>
                           </span>
-                          <span className="font-mono text-[10px] text-[#0284C7] font-bold">
+                          <span className="font-mono text-[12px] text-[#0284C7] font-bold">
                             + Add Scrim ({Math.round(cm.patch_presence * 100)}% P+B)
                           </span>
                         </button>
@@ -1267,14 +1267,14 @@ export function PlayerPoolDrawer({
                                 {row.badges.map((b) => (
                                   <span
                                     key={b.label}
-                                    className={`rounded-md border px-1.5 py-px font-mono text-[9.5px] font-bold ${b.cls}`}
+                                    className={`rounded-md border px-1.5 py-px font-mono text-[12px] font-bold ${b.cls}`}
                                   >
                                     {b.label}
                                   </span>
                                 ))}
                               </div>
 
-                              <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[11px] text-[#475467] tabular-nums">
+                              <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[12px] text-[#475467] tabular-nums">
                                 {games > 0 ? (
                                   <>
                                     <span
@@ -1331,7 +1331,7 @@ export function PlayerPoolDrawer({
                           <div
                             role="group"
                             aria-label={`${row.champion} pool override`}
-                            className="inline-flex items-center rounded-lg border border-[#E4E7EC] bg-[#F3F5F8] p-0.5 font-mono text-[10px] font-bold shrink-0"
+                            className="inline-flex items-center rounded-lg border border-[#E4E7EC] bg-[#F3F5F8] p-0.5 font-mono text-[12px] font-bold shrink-0"
                           >
                             {(["data", "core", "scrim", "veto"] as const).map((st) => {
                               const active = row.overrideState === st;
@@ -1371,7 +1371,7 @@ export function PlayerPoolDrawer({
 
                         {/* Opponent signature empirical fallback + 1-click Pin Target Ban */}
                         {side === "opp" && (row.fallback || (games >= 3 && (wrPct ?? 0) >= 50)) && (
-                          <div className="flex flex-wrap items-center justify-between gap-2 pl-11 pt-0.5 text-[11px]">
+                          <div className="flex flex-wrap items-center justify-between gap-2 pl-11 pt-0.5 text-[12px]">
                             <span className="text-[#475467]">
                               {row.fallback ? (
                                 <>
@@ -1401,7 +1401,7 @@ export function PlayerPoolDrawer({
                                     note: "Pinned target ban from Player Pool Drawer",
                                   })
                                 }
-                                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold cursor-pointer ${
+                                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[12px] font-bold cursor-pointer ${
                                   row.pinnedBan
                                     ? "border-[#DC2626] bg-[#DC2626] text-white"
                                     : "border-[#FECDD3] bg-[#FFF1F2] text-[#BE123C] hover:bg-[#FFE4E6]"
@@ -1431,12 +1431,12 @@ export function PlayerPoolDrawer({
                     <h3 className="font-display text-[14px] font-extrabold text-[#0B0F17]">
                       Steal / Deny Battleground (Shared Pool)
                     </h3>
-                    <p className="text-[11.5px] text-[#667085]">
+                    <p className="text-[12px] text-[#667085]">
                       Champions both <strong>{player.player_name}</strong> and{" "}
                       <strong>{oppPlayer.player_name}</strong> play — taking them secures comfort while draining the opponent.
                     </p>
                   </div>
-                  <span className="rounded-md bg-white border border-[#E4E7EC] px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#0284C7] tabular-nums">
+                  <span className="rounded-md bg-white border border-[#E4E7EC] px-2 py-0.5 font-mono text-[12px] font-bold text-[#0284C7] tabular-nums">
                     {h2hReport.sharedOverlap.length} shared
                   </span>
                 </div>
@@ -1461,11 +1461,11 @@ export function PlayerPoolDrawer({
                             size="xs"
                           />
                           <span className="font-bold text-[#0B0F17] truncate">{ov.champion}</span>
-                          <span className="font-mono text-[10px] text-[#667085]">
+                          <span className="font-mono text-[12px] text-[#667085]">
                             {ov.patchPresencePct}% P+B
                           </span>
                         </div>
-                        <div className="flex items-center gap-3 font-mono text-[11px] shrink-0">
+                        <div className="flex items-center gap-3 font-mono text-[12px] shrink-0">
                           <span className="font-bold text-[#0284C7]">
                             {player.player_name.split(" ")[0]}: {ov.ourWins}W-{ov.ourGames - ov.ourWins}L ({ov.ourWrPct}%)
                           </span>
@@ -1487,11 +1487,11 @@ export function PlayerPoolDrawer({
                     <h3 className="font-display text-[14px] font-extrabold text-[#0B0F17]">
                       Pro Lane Matchup Edges ({roleLabel(role, locale)})
                     </h3>
-                    <p className="text-[11.5px] text-[#667085]">
+                    <p className="text-[12px] text-[#667085]">
                       Verified GRID pro lane matchups between {player.player_name}&apos;s picks and {oppPlayer.player_name}&apos;s pool.
                     </p>
                   </div>
-                  <span className="font-mono text-[10px] font-bold text-[#475467]">
+                  <span className="font-mono text-[12px] font-bold text-[#475467]">
                     Elo Edge · GD@14
                   </span>
                 </div>
@@ -1521,7 +1521,7 @@ export function PlayerPoolDrawer({
                                 className="!h-5 !w-5"
                               />
                               <span className="font-bold text-[#0B0F17]">{edge.ourChamp}</span>
-                              <span className="text-[#94A3B8] text-[11px]">vs</span>
+                              <span className="text-[#94A3B8] text-[12px]">vs</span>
                               <ChampAvatar
                                 name={edge.oppChamp}
                                 ddKey={model.champions[edge.oppChamp]?.dd_key}
@@ -1529,11 +1529,11 @@ export function PlayerPoolDrawer({
                                 className="!h-5 !w-5"
                               />
                               <span className="font-semibold text-[#475467]">{edge.oppChamp}</span>
-                              <span className="font-mono text-[10px] text-[#667085]">
+                              <span className="font-mono text-[12px] text-[#667085]">
                                 ({edge.games}g)
                               </span>
                             </div>
-                            <div className="flex items-center gap-2 font-mono text-[11px] font-bold shrink-0">
+                            <div className="flex items-center gap-2 font-mono text-[12px] font-bold shrink-0">
                               <span className={pos ? "text-[#059669]" : "text-[#DC2626]"}>
                                 {pos ? "+" : ""}
                                 {edge.eloEdgePp.toFixed(1)} pp
@@ -1575,7 +1575,7 @@ export function PlayerPoolDrawer({
                       G1→G{simFormat === "bo3" ? 3 : 5} Side-by-Side Comfort Runway
                     </h3>
                   </div>
-                  <span className="font-mono text-[10.5px] text-[#475467] tabular-nums">
+                  <span className="font-mono text-[12px] text-[#475467] tabular-nums">
                     <strong className="text-[#0284C7]">{player.player_name} ({h2hReport.ourProvenTotal})</strong> vs{" "}
                     <strong className="text-[#DC2626]">{oppPlayer.player_name} ({h2hReport.oppProvenTotal})</strong>
                   </span>
@@ -1585,7 +1585,7 @@ export function PlayerPoolDrawer({
                   {h2hReport.runway.map((pt) => {
                     const maxPool = Math.max(5, h2hReport.ourProvenTotal, h2hReport.oppProvenTotal);
                     return (
-                      <div key={pt.gameNumber} className="grid grid-cols-[54px_1fr_54px] items-center gap-2 text-[11px] font-mono">
+                      <div key={pt.gameNumber} className="grid grid-cols-[54px_1fr_54px] items-center gap-2 text-[12px] font-mono">
                         <span className="font-bold text-[#344054]">Game {pt.gameNumber}</span>
                         <div className="space-y-1">
                           <div className="flex items-center gap-1.5">
@@ -1608,7 +1608,7 @@ export function PlayerPoolDrawer({
                           </div>
                         </div>
                         <span
-                          className={`text-right text-[10px] font-bold ${
+                          className={`text-right text-[12px] font-bold ${
                             pt.ourRemaining > pt.oppRemaining
                               ? "text-[#059669]"
                               : pt.ourRemaining < pt.oppRemaining
@@ -1636,7 +1636,7 @@ export function PlayerPoolDrawer({
           <div className="min-w-0 flex-1">
             {stressDelta && (
               <div className="space-y-0.5 tabular-nums">
-                <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11.5px] font-bold text-[#0B0F17]">
+                <div className="flex flex-wrap items-center gap-1.5 font-mono text-[12px] font-bold text-[#0B0F17]">
                   <span>{stressDelta.targetGameLabel} Off-Comfort Risk:</span>
                   <span className="text-[#667085]">{hasPlayerData(baselinePlayer) ? `${stressDelta.baselineRiskPct}%` : "no data"}</span>
                   <span className="text-[#94A3B8]">→</span>
@@ -1653,7 +1653,7 @@ export function PlayerPoolDrawer({
                   </span>
                   {stressDelta.deltaPts !== 0 && hasPlayerData(baselinePlayer) && (
                     <span
-                      className={`rounded-md px-1.5 py-px text-[10.5px] font-extrabold ${
+                      className={`rounded-md px-1.5 py-px text-[12px] font-extrabold ${
                         stressDelta.deltaPts < 0
                           ? "bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0]"
                           : "bg-[#FEF2F2] text-[#B91C1C] border border-[#FECACA]"
@@ -1664,7 +1664,7 @@ export function PlayerPoolDrawer({
                     </span>
                   )}
                 </div>
-                <div className="text-[11px] text-[#667085]">
+                <div className="text-[12px] text-[#667085]">
                   2,000-sim Fearless Monte Carlo · Syncs live to Prep, Plan, Practice &amp; Draft
                 </div>
               </div>

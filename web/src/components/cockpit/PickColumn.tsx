@@ -177,7 +177,7 @@ export const PickColumn = memo(function PickColumn({
               : `${s.label} (unlocks sequentially)`
         }
         className={`tactical-btn group relative flex flex-col items-center gap-1 rounded-xl border p-1.5 ${
-          isSelectable ? "cursor-pointer" : "cursor-default opacity-65"
+          isSelectable ? "cursor-pointer" : "cursor-default"
         } ${
           isAct
             ? "active-slot-ruby border-[#DC2626] bg-[#FEF2F2]"
@@ -212,8 +212,8 @@ export const PickColumn = memo(function PickColumn({
           title={ch || s.label}
           className={`max-w-full truncate px-0.5 leading-tight tracking-tight ${
             ch
-              ? "text-[8.5px] font-semibold text-[#475569]"
-              : "font-mono text-[9.5px] font-bold text-[#475569]"
+              ? "text-[12px] font-semibold text-[#475569]"
+              : "font-mono text-[12px] font-bold text-[#475569]"
           }`}
         >
           {ch || s.label.split(" ")[1]}
@@ -223,7 +223,7 @@ export const PickColumn = memo(function PickColumn({
   };
 
   return (
-    <div ref={columnRef} className="lg:col-span-3 bento-card rounded-2xl flex flex-col relative">
+    <div ref={columnRef} className="bento-card rounded-2xl flex flex-col relative">
       <div className={`h-1.5 w-full rounded-t-2xl ${isBlue ? "broadcast-beam-blue" : "broadcast-beam-red"}`} />
 
       <div className="p-3.5 space-y-2.5 flex-1 flex flex-col">
@@ -254,7 +254,7 @@ export const PickColumn = memo(function PickColumn({
               <OrderBadge isFp={isFirstPick} />
               {activePickEntry && (
                 <span
-                  className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wide ${
+                  className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[12px] font-bold uppercase tracking-wide ${
                     isBlue
                       ? "border-[#38BDF8]/45 bg-[#EFF6FF] text-[#1D4ED8]"
                       : "border-[#FB7185]/45 bg-[#FEF2F2] text-[#DC2626]"
@@ -278,7 +278,7 @@ export const PickColumn = memo(function PickColumn({
                     ? "Esports Broadcast Order (TOP→SUP with starter names & live Flex reads) — click for chronological P1→P5 order"
                     : "Chronological Pick Order (P1→P5) — click for Esports Broadcast Order (TOP→SUP)"
                 }
-                className="tactical-btn rounded-md border border-[#CBD5E1] bg-[#F8F9FB] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-[#475569] hover:border-[#1D4ED8]/50 hover:text-[#1D4ED8] cursor-pointer shrink-0"
+                className="tactical-btn rounded-md border border-[#CBD5E1] bg-[#F8F9FB] px-1.5 py-0.5 font-mono text-[12px] font-semibold text-[#475569] hover:border-[#1D4ED8]/50 hover:text-[#1D4ED8] cursor-pointer shrink-0"
               >
                 {slotOrderMode === "lane" ? "TOP–SUP" : "P1–P5"}
               </button>
@@ -394,7 +394,7 @@ export const PickColumn = memo(function PickColumn({
                 aria-expanded={hasFreeRolePicker ? isFlexMenuOpen : undefined}
                 onClick={handleRoleBadgeClick}
                 title={flexButtonTitle}
-                className={`pointer-events-auto inline-flex items-center gap-0.5 rounded-md border px-1.5 py-px text-[9px] font-bold cursor-pointer transition-colors ${
+                className={`pointer-events-auto inline-flex items-center gap-0.5 rounded-md border px-1.5 py-px text-[12px] font-bold cursor-pointer transition-colors ${
                   resolved?.manualOverride || isFlexMenuOpen || isLiveAmbiguousFlex
                     ? "border-[#A78BFA]/70 bg-[#7C3AED]/30 text-[#EDE9FE]"
                     : "border-white/20 bg-black/45 text-[#E2E8F0] hover:border-[#38BDF8]/70 hover:text-white"
@@ -515,7 +515,7 @@ export const PickColumn = memo(function PickColumn({
                             }`}
                           />
                           <span
-                            className={`mt-0.5 font-mono text-[8.5px] font-bold uppercase tracking-wider ${
+                            className={`mt-0.5 font-mono text-[12px] font-bold uppercase tracking-wider ${
                               resolved?.manualOverride ? "text-[#DDD6FE]" : "text-[#CBD5E1]"
                             }`}
                           >
@@ -525,7 +525,7 @@ export const PickColumn = memo(function PickColumn({
                       ) : (
                         <>
                           <RoleIcon role={displayRole} className="h-4 w-4 text-white" />
-                          <span className="mt-0.5 font-mono text-[8.5px] font-bold uppercase tracking-wider text-[#CBD5E1]">
+                          <span className="mt-0.5 font-mono text-[12px] font-bold uppercase tracking-wider text-[#CBD5E1]">
                             {roleLabel(displayRole, locale)}
                           </span>
                         </>
@@ -543,7 +543,7 @@ export const PickColumn = memo(function PickColumn({
                           }`}
                         />
                         <span
-                          className={`mt-0.5 font-mono text-[8.5px] font-bold uppercase tracking-wider ${
+                          className={`mt-0.5 font-mono text-[12px] font-bold uppercase tracking-wider ${
                             isAct
                               ? sideText
                               : flexSourceForOpenLane
@@ -556,7 +556,7 @@ export const PickColumn = memo(function PickColumn({
                       </>
                     ) : (
                       <span
-                        className={`font-mono text-[9px] font-bold uppercase tracking-wider ${
+                        className={`font-mono text-[12px] font-bold uppercase tracking-wider ${
                           isAct ? sideText : "text-[#94A3B8]"
                         }`}
                       >
@@ -575,7 +575,7 @@ export const PickColumn = memo(function PickColumn({
                     />
                   ) : (
                     <div
-                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border font-mono text-[10.5px] font-bold ${
+                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border font-mono text-[12px] font-bold ${
                         isAct
                           ? isBlue
                             ? "border-[#1D4ED8]/45 bg-white text-[#1D4ED8] shadow-xs"
@@ -598,7 +598,7 @@ export const PickColumn = memo(function PickColumn({
                   {/* Champion Name or Esports Starter Name + Live Flex / Turn Context */}
                   <div className="min-w-0 flex-1">
                     <div
-                      className={`flex items-center gap-1.5 font-mono text-[9.5px] font-bold uppercase tracking-wide ${
+                      className={`flex items-center gap-1.5 font-mono text-[12px] font-bold uppercase tracking-wide ${
                         ch
                           ? isBlue
                             ? "text-[#93C5FD]"
@@ -673,7 +673,7 @@ export const PickColumn = memo(function PickColumn({
                     </div>
                     {ch && starterForRole ? (
                       <div
-                        className={`flex items-center gap-1 text-[11px] font-medium text-[#CBD5E1] leading-tight min-w-0 ${
+                        className={`flex items-center gap-1 text-[12px] font-medium text-[#CBD5E1] leading-tight min-w-0 ${
                           isOpp ? "justify-end" : ""
                         }`}
                       >
@@ -700,7 +700,7 @@ export const PickColumn = memo(function PickColumn({
                           aria-label={`Inspect ${starterForRole.player_name} on ${ch} stats & matchup`}
                           title="Open GRID player & matchup intel"
                           onClick={handleIntelToggle}
-                          className={`pointer-events-auto inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-px font-mono text-[9.5px] font-semibold tabular-nums transition-colors cursor-pointer ${
+                          className={`pointer-events-auto inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-px font-mono text-[12px] font-semibold tabular-nums transition-colors cursor-pointer ${
                             isIntelOpen
                               ? "bg-[#38BDF8]/25 text-[#BAE6FD] border border-[#38BDF8]/55"
                               : poolHit && poolHit.games > 0
@@ -738,7 +738,7 @@ export const PickColumn = memo(function PickColumn({
                             }
                           }}
                           title={`Move ${flexSourceForOpenLane.champion} into ${roleLabel(displayRole, locale)} (${starterForRole?.player_name ?? displayRole})`}
-                          className="pointer-events-auto inline-flex items-center gap-1 rounded bg-[#7C3AED]/18 border border-[#A78BFA]/45 px-1.5 py-px font-mono text-[9.5px] font-bold text-[#6D28D9] hover:bg-[#7C3AED]/30 hover:text-white transition-colors cursor-pointer truncate max-w-full"
+                          className="pointer-events-auto inline-flex items-center gap-1 rounded bg-[#7C3AED]/18 border border-[#A78BFA]/45 px-1.5 py-px font-mono text-[12px] font-bold text-[#6D28D9] hover:bg-[#7C3AED]/30 hover:text-white transition-colors cursor-pointer truncate max-w-full"
                         >
                           <ArrowLeftRight className="h-2.5 w-2.5 shrink-0" />
                           <span className="truncate">
@@ -777,12 +777,12 @@ export const PickColumn = memo(function PickColumn({
                             );
                           })}
                         </div>
-                        <span className="truncate font-mono text-[9.5px] font-medium text-[#64748B] leading-tight">
+                        <span className="truncate font-mono text-[12px] font-medium text-[#64748B] leading-tight">
                           {hasPlayerData(starterForRole) ? `${countPlayerComfortPicks(starterForRole)} comfort` : "no data"}
                         </span>
                       </div>
                     ) : !ch && isAct && openRolesSummary ? (
-                      <div className="truncate font-mono text-[10px] font-medium text-[#64748B] leading-tight">
+                      <div className="truncate font-mono text-[12px] font-medium text-[#64748B] leading-tight">
                         {openRolesSummary}
                       </div>
                     ) : null}
@@ -805,7 +805,7 @@ export const PickColumn = memo(function PickColumn({
                       slotOrderIdx >= 3 ? "bottom-[calc(100%+4px)]" : "top-[calc(100%+4px)]"
                     } z-50 w-max max-w-[300px] rounded-xl border border-[#CBD5E1] bg-white p-2.5 shadow-[0_18px_44px_-12px_rgba(14,16,20,0.32)] text-left`}
                   >
-                    <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5 text-[9.5px] font-bold uppercase tracking-wider text-[#64748B]">
+                    <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5 text-[12px] font-bold uppercase tracking-wider text-[#64748B]">
                       <span className="truncate">Lane Swap · {ch}</span>
                       {resolved?.manualOverride && (
                         <span className="inline-flex items-center gap-0.5 text-[#6D28D9] shrink-0">
@@ -837,7 +837,7 @@ export const PickColumn = memo(function PickColumn({
                               onSetFlexRole(ch, r);
                               setOpenFlexChamp(null);
                             }}
-                            className={`tactical-btn inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[10px] font-bold uppercase cursor-pointer ${
+                            className={`tactical-btn inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[12px] font-bold uppercase cursor-pointer ${
                               isActive
                                 ? "border-[#6D28D9] bg-[#6D28D9] text-white"
                                 : isViable
@@ -857,7 +857,7 @@ export const PickColumn = memo(function PickColumn({
                           setOpenFlexChamp(null);
                         }}
                         title="Reset to automatic role solver"
-                        className={`tactical-btn rounded-lg border px-2 py-1 font-mono text-[10px] font-bold cursor-pointer ${
+                        className={`tactical-btn rounded-lg border px-2 py-1 font-mono text-[12px] font-bold cursor-pointer ${
                           !resolved?.manualOverride
                             ? "border-[#CBD5E1] bg-[#EEF0F4] text-[#475569]"
                             : "border-[#E2E5EC] bg-white text-[#475569] hover:border-[#0F172A] hover:text-[#0F172A]"
@@ -899,11 +899,11 @@ export const PickColumn = memo(function PickColumn({
                             <span className="font-display text-[13.5px] font-bold text-[#0F172A] truncate">
                               {starterForRole.player_name}
                             </span>
-                            <span className="rounded bg-[#F1F5F9] border border-[#E2E5EC] px-1.5 py-px font-mono text-[9.5px] font-bold uppercase text-[#475569]">
+                            <span className="rounded bg-[#F1F5F9] border border-[#E2E5EC] px-1.5 py-px font-mono text-[12px] font-bold uppercase text-[#475569]">
                               {roleLabel(displayRole, locale)}
                             </span>
                           </div>
-                          <div className="text-[11px] text-[#64748B] truncate">
+                          <div className="text-[12px] text-[#64748B] truncate">
                             on <strong className="text-[#0F172A]">{ch}</strong> · {team.team_name}
                           </div>
                         </div>
@@ -923,9 +923,9 @@ export const PickColumn = memo(function PickColumn({
                       <div className="rounded-xl border border-[#E2E5EC] bg-[#F8F9FB] p-2.5 space-y-2 tabular-nums">
                         <div className="grid grid-cols-4 gap-1.5 text-center">
                           <div>
-                            <div className="text-[9.5px] text-[#64748B]">Record</div>
+                            <div className="text-[12px] text-[#64748B]">Record</div>
                             <div
-                              className={`font-mono text-[11.5px] font-bold ${
+                              className={`font-mono text-[12px] font-bold ${
                                 poolHit.raw_wr >= 0.55
                                   ? "text-[#047857]"
                                   : poolHit.raw_wr < 0.45 && poolHit.games >= 3
@@ -935,30 +935,30 @@ export const PickColumn = memo(function PickColumn({
                             >
                               {poolHit.wins}W–{poolHit.games - poolHit.wins}L
                             </div>
-                            <div className="font-mono text-[9.5px] text-[#64748B]">
+                            <div className="font-mono text-[12px] text-[#64748B]">
                               {Math.round(poolHit.raw_wr * 100)}% WR
                             </div>
                           </div>
                           <div>
-                            <div className="text-[9.5px] text-[#64748B]">KDA</div>
-                            <div className="font-mono text-[11.5px] font-bold text-[#0F172A]">
+                            <div className="text-[12px] text-[#64748B]">KDA</div>
+                            <div className="font-mono text-[12px] font-bold text-[#0F172A]">
                               {poolHit.avg_kda != null ? poolHit.avg_kda.toFixed(2) : "—"}
                             </div>
-                            <div className="font-mono text-[9.5px] text-[#64748B]">
+                            <div className="font-mono text-[12px] text-[#64748B]">
                               {poolHit.games} {poolHit.games === 1 ? "game" : "games"} pro
                             </div>
                           </div>
                           <div>
-                            <div className="text-[9.5px] text-[#64748B]">KP%</div>
-                            <div className="font-mono text-[11.5px] font-bold text-[#0F172A]">
+                            <div className="text-[12px] text-[#64748B]">KP%</div>
+                            <div className="font-mono text-[12px] font-bold text-[#0F172A]">
                               {poolHit.avg_kp != null ? `${Math.round(poolHit.avg_kp)}%` : "—"}
                             </div>
-                            <div className="font-mono text-[9.5px] text-[#64748B]">kill share</div>
+                            <div className="font-mono text-[12px] text-[#64748B]">kill share</div>
                           </div>
                           <div>
-                            <div className="text-[9.5px] text-[#64748B]">GD@14m</div>
+                            <div className="text-[12px] text-[#64748B]">GD@14m</div>
                             <div
-                              className={`font-mono text-[11.5px] font-bold ${
+                              className={`font-mono text-[12px] font-bold ${
                                 (poolHit.avg_gd14 ?? 0) >= 0 ? "text-[#047857]" : "text-[#DC2626]"
                               }`}
                             >
@@ -966,10 +966,10 @@ export const PickColumn = memo(function PickColumn({
                                 ? `${poolHit.avg_gd14 >= 0 ? "+" : ""}${Math.round(poolHit.avg_gd14)}`
                                 : "—"}
                             </div>
-                            <div className="font-mono text-[9.5px] text-[#64748B]">gold diff</div>
+                            <div className="font-mono text-[12px] text-[#64748B]">gold diff</div>
                           </div>
                         </div>
-                        <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-[#E2E5EC] pt-1.5 text-[10px] text-[#475569]">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-[#E2E5EC] pt-1.5 text-[12px] text-[#475569]">
                           <span className="font-mono">
                             Draft order: <strong>{poolHit.blind_p1 ?? 0}</strong> Blind (P1) ·{" "}
                             <strong>{poolHit.counter_p2 ?? 0}</strong> Counter (P2)
@@ -984,10 +984,10 @@ export const PickColumn = memo(function PickColumn({
                       </div>
                     ) : (
                       <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-2 space-y-1">
-                        <div className="text-[11px] font-bold text-[#B45309]">
+                        <div className="text-[12px] font-bold text-[#B45309]">
                           0 pro games on {ch} (First-time / Pocket)
                         </div>
-                        <div className="font-mono text-[10px] text-[#92400E] tabular-nums">
+                        <div className="font-mono text-[12px] text-[#92400E] tabular-nums">
                           {starterForRole.player_name} season: {starterForRole.games} {starterForRole.games === 1 ? "game" : "games"}
                           {starterForRole.games > 0 ? ` · ${Math.round(starterForRole.win_rate * 100)}% WR` : ""}
                           {starterForRole.avg_kda != null
@@ -1000,7 +1000,7 @@ export const PickColumn = memo(function PickColumn({
 
                     {/* 2. Matchup vs Opposing Lane (Champ H2H + Season Player Comparison) */}
                     {opposingChamp && laneRead && (
-                      <div className="rounded-xl border border-[#E2E5EC] bg-[#F8F9FB] p-2.5 space-y-1.5 text-[10.5px] tabular-nums">
+                      <div className="rounded-xl border border-[#E2E5EC] bg-[#F8F9FB] p-2.5 space-y-1.5 text-[12px] tabular-nums">
                         <div className="flex items-center justify-between gap-2">
                           <span className="inline-flex items-center gap-1 font-bold text-[#0F172A]">
                             <Swords className="h-3 w-3 text-[#1D4ED8]" />
@@ -1009,11 +1009,11 @@ export const PickColumn = memo(function PickColumn({
                             </span>
                           </span>
                           {laneRead.directPro && laneRead.directPro.games >= 1 ? (
-                            <span className="font-mono text-[10px] font-semibold text-[#475569]">
+                            <span className="font-mono text-[12px] font-semibold text-[#475569]">
                               {laneRead.directPro.games} pro H2H
                             </span>
                           ) : (
-                            <span className="font-mono text-[10px] text-[#64748B]">
+                            <span className="font-mono text-[12px] text-[#64748B]">
                               Prio {isOpp ? laneRead.oppEarlyPrio : laneRead.ourEarlyPrio}/3 vs{" "}
                               {isOpp ? laneRead.ourEarlyPrio : laneRead.oppEarlyPrio}/3
                             </span>
@@ -1021,7 +1021,7 @@ export const PickColumn = memo(function PickColumn({
                         </div>
 
                         {laneRead.directPro && laneRead.directPro.games >= 1 ? (
-                          <div className="flex items-center justify-between gap-2 font-mono text-[10.5px]">
+                          <div className="flex items-center justify-between gap-2 font-mono text-[12px]">
                             <span className="text-[#475569]">GRID Pro H2H</span>
                             <span className="font-bold">
                               {laneRead.directPro.avgGd14 !== null && (() => {
@@ -1056,7 +1056,7 @@ export const PickColumn = memo(function PickColumn({
                             </span>
                           </div>
                         ) : (
-                          <div className="text-[10.5px] text-[#475569]">
+                          <div className="text-[12px] text-[#475569]">
                             No direct pro sample — Scaling{" "}
                             <strong className="font-mono">
                               {isOpp ? laneRead.oppScaling : laneRead.ourScaling}/3
@@ -1070,7 +1070,7 @@ export const PickColumn = memo(function PickColumn({
                         )}
 
                         {oppStarterForRole && (
-                          <div className="border-t border-[#E2E5EC] pt-1.5 space-y-0.5 font-mono text-[10px] text-[#475569]">
+                          <div className="border-t border-[#E2E5EC] pt-1.5 space-y-0.5 font-mono text-[12px] text-[#475569]">
                             <div className="flex items-center justify-between gap-2">
                               <span className="truncate font-sans font-semibold text-[#0F172A]">
                                 {starterForRole.player_name} ({team.team_name.split(" ")[0]})
@@ -1126,7 +1126,7 @@ export const PickColumn = memo(function PickColumn({
                                 }
                           );
                         }}
-                        className="tactical-btn w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-1.5 text-[11px] font-bold text-[#1D4ED8] hover:bg-[#DBEAFE] cursor-pointer"
+                        className="tactical-btn w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-1.5 text-[12px] font-bold text-[#1D4ED8] hover:bg-[#DBEAFE] cursor-pointer"
                       >
                         <Film className="h-3.5 w-3.5" />
                         <span>
@@ -1145,7 +1145,7 @@ export const PickColumn = memo(function PickColumn({
 
         {/* Grouped Chronological [B1-B3] | [B4-B5] Bans (consistent left-to-right Phase 1 -> Phase 2 on both sides) */}
         <div className="pt-2 border-t border-[#EEF0F4] space-y-1.5">
-          <div className={`text-[10px] font-bold uppercase tracking-wider text-[#64748B] ${isOpp ? "text-right" : ""}`}>
+          <div className={`text-[12px] font-bold uppercase tracking-wider text-[#64748B] ${isOpp ? "text-right" : ""}`}>
             BANS · P1 (1–3) | P2 (4–5)
           </div>
           <div className="flex items-center gap-1.5">

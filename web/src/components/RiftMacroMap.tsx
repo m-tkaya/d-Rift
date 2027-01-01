@@ -192,7 +192,7 @@ export function RiftMacroMap({
               Voidgrubs Control ({grubsTimerLabel} spawn · majority):{" "}
               <strong className="font-mono text-[#C4B5FD]">{Math.round(grubRate * 100)}%</strong>
             </span>
-            <span className="font-mono text-[11px] text-[#8E8E99] tabular-nums">
+            <span className="font-mono text-[12px] text-[#8E8E99] tabular-nums">
               {conditionedJungler && overrideGrubRate !== undefined
                 ? `${conditionedJungler} · ${objSampleN} games`
                 : scenarioLabel
@@ -208,7 +208,7 @@ export function RiftMacroMap({
               First Dragon Pit:{" "}
               <strong className="font-mono text-[#34D399]">{Math.round(drakeRate * 100)}%</strong>
             </span>
-            <span className="font-mono text-[11px] text-[#8E8E99] tabular-nums">
+            <span className="font-mono text-[12px] text-[#8E8E99] tabular-nums">
               {conditionedJungler && overrideDrakeRate !== undefined
                 ? `${conditionedJungler} · ${objSampleN} games`
                 : scenarioLabel
@@ -228,7 +228,7 @@ export function RiftMacroMap({
               <strong className="font-mono text-[#F0D59B]">{platePcts[activeZone]}%</strong>{" "}
               outer plates ({platesN} plates)
             </span>
-            <span className="font-mono text-[11px] text-[#8E8E99] tabular-nums">
+            <span className="font-mono text-[12px] text-[#8E8E99] tabular-nums">
               1st Gank:{" "}
               {gankN >= 2 ? `${Math.round(gankShares[activeZone] * 100)}% (${gankN} games)` : t(locale, "insufficient_gank_data")}
             </span>
@@ -252,7 +252,7 @@ export function RiftMacroMap({
                 </>
               )}
             </span>
-            <span className="font-mono text-[11px] text-[#8E8E99] tabular-nums">
+            <span className="font-mono text-[12px] text-[#8E8E99] tabular-nums">
               {t(locale, "first_blood")} {Math.round(fbRate * 100)}% ({gamesN} games)
             </span>
           </div>
@@ -285,7 +285,7 @@ export function RiftMacroMap({
           type="button"
           aria-pressed={active}
           onClick={toggle}
-          className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[10.5px] uppercase tracking-wider cursor-pointer ${
+          className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[12px] uppercase tracking-wider cursor-pointer ${
             darkSurface
               ? active
                 ? "border-white/25 bg-white/12 text-white font-semibold shadow-sm"
@@ -406,9 +406,9 @@ export function RiftMacroMap({
         <line x1="34" y1="266" x2="266" y2="34" stroke="rgba(255,255,255,0.14)" strokeWidth="1" strokeDasharray="3 4" />
         {showHeatmap && usingFallbackHeatmap && (
           <g>
-            <rect x="64" y="274" width="172" height="14" rx="4" fill="rgba(8,11,16,0.78)" stroke="rgba(255,255,255,0.14)" strokeWidth="0.6" />
-            <text x="150" y="283.5" textAnchor="middle" fill="#94A3B8" fontSize="6.8" fontFamily="monospace">
-              Heatmap: team baseline (compact slice)
+            <rect x="44" y="273" width="212" height="16" rx="4" fill="rgba(8,11,16,0.78)" stroke="rgba(255,255,255,0.14)" strokeWidth="0.6" />
+            <text x="150" y="284.8" textAnchor="middle" fill="#94A3B8" fontSize="10.6" fontFamily="monospace">
+              Heatmap: team baseline
             </text>
           </g>
         )}
@@ -486,9 +486,9 @@ export function RiftMacroMap({
         {showGanks && draftShiftNote && computedPrimaryGank && (
           <g transform="translate(150, 21)" pointerEvents="none">
             <rect
-              x="-48"
+              x="-74"
               y="-9"
-              width="96"
+              width="148"
               height="18"
               rx="4"
               fill="#1C1406"
@@ -497,10 +497,10 @@ export function RiftMacroMap({
               strokeWidth="1.3"
             />
             <text
-              y="2.8"
+              y="3.7"
               textAnchor="middle"
               fill="#FDE68A"
-              fontSize="6.7"
+              fontSize="10.6"
               fontFamily="var(--font-mono), monospace"
               fontWeight="800"
             >
@@ -512,19 +512,19 @@ export function RiftMacroMap({
         {/* Mirrored Base Anchors with explicit BLUE / RED labels & active-side glow */}
         <g transform="translate(27, 273)">
           {!isRedPerspectiveSlice && (
-            <circle r="13" fill="none" stroke="#38BDF8" strokeWidth="1" strokeOpacity="0.45" />
+            <circle r="15.5" fill="none" stroke="#38BDF8" strokeWidth="1" strokeOpacity="0.45" />
           )}
-          <circle r="9.5" fill="#09131F" stroke="#38BDF8" strokeWidth={isRedPerspectiveSlice ? "1.3" : "2.1"} />
-          <text y="2.4" textAnchor="middle" fill="#7DD3FC" fontSize="5.4" fontFamily="monospace" fontWeight="800">
+          <circle r="12.5" fill="#09131F" stroke="#38BDF8" strokeWidth={isRedPerspectiveSlice ? "1.3" : "2.1"} />
+          <text y="3.7" textAnchor="middle" fill="#7DD3FC" fontSize="10.4" fontFamily="monospace" fontWeight="800">
             BLU
           </text>
         </g>
         <g transform="translate(273, 27)">
           {isRedPerspectiveSlice && (
-            <circle r="13" fill="none" stroke="#FB7185" strokeWidth="1" strokeOpacity="0.55" />
+            <circle r="15.5" fill="none" stroke="#FB7185" strokeWidth="1" strokeOpacity="0.55" />
           )}
-          <circle r="9.5" fill="#1C0A0F" stroke="#E5485E" strokeWidth={isRedPerspectiveSlice ? "2.1" : "1.3"} />
-          <text y="2.4" textAnchor="middle" fill="#FDA4AF" fontSize="5.4" fontFamily="monospace" fontWeight="800">
+          <circle r="12.5" fill="#1C0A0F" stroke="#E5485E" strokeWidth={isRedPerspectiveSlice ? "2.1" : "1.3"} />
+          <text y="3.7" textAnchor="middle" fill="#FDA4AF" fontSize="10.4" fontFamily="monospace" fontWeight="800">
             RED
           </text>
         </g>
@@ -532,11 +532,11 @@ export function RiftMacroMap({
         {/* 0:55 Jungle Quadrant Starts (anchored in the ACTUAL active team's top/bot jungle!) */}
         {showGanks && (
           <>
-            <g transform={`translate(${jglTopPillXY[0]}, ${jglTopPillXY[1]})`}>
+            <g transform={`translate(${jglTopPillXY[0] - (isRedPerspectiveSlice ? -14 : 22)}, ${jglTopPillXY[1] + (isRedPerspectiveSlice ? 0 : 6)})`}>
               <rect
-                x="-36"
+                x="-46"
                 y="-10"
-                width="72"
+                width="92"
                 height="20"
                 rx="4"
                 fill={startTop >= 0.5 ? "#131720" : "#0C0D12"}
@@ -551,7 +551,7 @@ export function RiftMacroMap({
                 strokeWidth="1.2"
               />
               <text
-                y="3"
+                y="3.7"
                 textAnchor="middle"
                 fill={
                   startTop >= 0.5
@@ -560,7 +560,7 @@ export function RiftMacroMap({
                       : "#7DD3FC"
                     : "#94A3B8"
                 }
-                fontSize="7.4"
+                fontSize="10.6"
                 fontFamily="var(--font-mono), monospace"
                 fontWeight="700"
               >
@@ -569,9 +569,9 @@ export function RiftMacroMap({
             </g>
             <g transform={`translate(${jglBotPillXY[0]}, ${jglBotPillXY[1]})`}>
               <rect
-                x="-36"
+                x="-46"
                 y="-10"
-                width="72"
+                width="92"
                 height="20"
                 rx="4"
                 fill={startBot > 0.5 ? "#131720" : "#0C0D12"}
@@ -586,7 +586,7 @@ export function RiftMacroMap({
                 strokeWidth="1.2"
               />
               <text
-                y="3"
+                y="3.7"
                 textAnchor="middle"
                 fill={
                   startBot > 0.5
@@ -595,7 +595,7 @@ export function RiftMacroMap({
                       : "#7DD3FC"
                     : "#94A3B8"
                 }
-                fontSize="7.4"
+                fontSize="10.6"
                 fontFamily="var(--font-mono), monospace"
                 fontWeight="700"
               >
@@ -642,10 +642,11 @@ export function RiftMacroMap({
                 transform="rotate(-90)"
                 strokeLinecap="round"
               />
-              <text y="-1.5" textAnchor="middle" fill="#C4B5FD" fontSize="6.3" fontFamily="var(--font-mono), monospace" fontWeight="700">
+              <rect x="-21" y="-32" width="42" height="13" rx="3" fill="#0B0D14" fillOpacity="0.92" />
+              <text y="-21.8" textAnchor="middle" fill="#C4B5FD" fontSize="10.4" fontFamily="var(--font-mono), monospace" fontWeight="700">
                 GRUBS
               </text>
-              <text y="7.5" textAnchor="middle" fill="#F6F5F1" fontSize="8.3" fontFamily="var(--font-mono), monospace" fontWeight="700">
+              <text y="3.7" textAnchor="middle" fill="#F6F5F1" fontSize="10.6" fontFamily="var(--font-mono), monospace" fontWeight="700">
                 {Math.round(grubRate * 100)}%
               </text>
             </g>
@@ -684,10 +685,11 @@ export function RiftMacroMap({
                 transform="rotate(-90)"
                 strokeLinecap="round"
               />
-              <text y="-1.5" textAnchor="middle" fill="#6EE7B7" fontSize="6.3" fontFamily="var(--font-mono), monospace" fontWeight="700">
+              <rect x="-21" y="18.5" width="42" height="13" rx="3" fill="#0B0D14" fillOpacity="0.92" />
+              <text y="28.7" textAnchor="middle" fill="#6EE7B7" fontSize="10.4" fontFamily="var(--font-mono), monospace" fontWeight="700">
                 DRAKE
               </text>
-              <text y="7.5" textAnchor="middle" fill="#F6F5F1" fontSize="8.3" fontFamily="var(--font-mono), monospace" fontWeight="700">
+              <text y="3.7" textAnchor="middle" fill="#F6F5F1" fontSize="10.6" fontFamily="var(--font-mono), monospace" fontWeight="700">
                 {Math.round(drakeRate * 100)}%
               </text>
             </g>
@@ -732,9 +734,9 @@ export function RiftMacroMap({
                 className="cursor-pointer pointer-events-auto outline-none focus:outline-none"
               >
                 <rect
-                  x="-37"
+                  x="-41"
                   y="-8.5"
-                  width="74"
+                  width="82"
                   height="17"
                   rx="3.5"
                   fill="#0A0B10"
@@ -743,10 +745,10 @@ export function RiftMacroMap({
                   strokeWidth={activeZone === lane ? "1.6" : "1.1"}
                 />
                 <text
-                  y="3"
+                  y="3.7"
                   textAnchor="middle"
                   fill={isStrongest ? "#F0D59B" : "#D4D4D8"}
-                  fontSize="6.9"
+                  fontSize="10.6"
                   fontFamily="var(--font-mono), monospace"
                   fontWeight="700"
                 >
@@ -766,7 +768,7 @@ export function RiftMacroMap({
         {!compact ? (
           renderLayerTogglePills()
         ) : (
-          <span className="font-mono text-[10px] text-[#94A3B8]">
+          <span className="font-mono text-[12px] text-[#94A3B8]">
             {isRedPerspectiveSlice ? "Red Base (top-right)" : "Blue Base (bottom-left)"} · {seasonLabel}
           </span>
         )}
@@ -775,7 +777,7 @@ export function RiftMacroMap({
           onClick={() => setIsExpandedModal(true)}
           aria-label="Expand 2D Rift Map"
           title="Expand full-size interactive 2D Rift Telestrator with all layer toggles"
-          className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-[#38BDF8]/35 bg-[#38BDF8]/10 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-[#1D4ED8] hover:bg-[#38BDF8]/20 cursor-pointer shrink-0"
+          className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-[#38BDF8]/35 bg-[#38BDF8]/10 px-2.5 py-1 font-mono text-[12px] font-semibold text-[#1D4ED8] hover:bg-[#38BDF8]/20 cursor-pointer shrink-0"
         >
           <Maximize2 className="h-3 w-3" />
           <span>Expand Map</span>
@@ -785,7 +787,7 @@ export function RiftMacroMap({
       {/* Map Viewport (larger 332px compact + zero corner overlap!) */}
       {renderMapCanvas(compact ? "max-w-[332px]" : "max-w-[400px]", "inline")}
 
-      <div className="text-center font-mono text-[9.5px] text-[#64748B]">
+      <div className="text-center font-mono text-[12px] text-[#64748B]">
         {isRedPerspectiveSlice
           ? `${teamName} on Red Side (RED Base top-right · BLU Base bottom-left · true Red-jungle pathing)`
           : perspectiveSide === "blue" || Boolean(scenarioLabel && /\bblue\b/i.test(scenarioLabel))
@@ -796,7 +798,7 @@ export function RiftMacroMap({
       {/* Zone Telemetry Readout */}
       {!hideZoneCard && (
         <div className="luxury-card rounded-lg px-3.5 py-2.5 text-[12px]">
-          <div className="mb-2 flex flex-wrap items-center gap-1 border-b border-white/[0.06] pb-1.5 font-mono text-[10px]">
+          <div className="mb-2 flex flex-wrap items-center gap-1 border-b border-white/[0.06] pb-1.5 font-mono text-[12px]">
             {(
               [
                 ["overview", "All Map"],
@@ -826,7 +828,7 @@ export function RiftMacroMap({
       )}
 
       {/* Season Legend */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 font-mono text-[10px] text-[#8E8E99] tabular-nums">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 font-mono text-[12px] text-[#8E8E99] tabular-nums">
         <span className="inline-flex items-center gap-1.5">
           <span className="h-2 w-2 rounded-full bg-[#D9B36C]" />
           <span className="h-2 w-2 -ml-1 rounded-full bg-[#E5485E]" />
@@ -873,7 +875,7 @@ export function RiftMacroMap({
                 <h3 className="font-display text-[16px] font-bold text-[#0F172A]">
                   {teamName} — Summoner&apos;s Rift 2D Telestrator{" "}
                   <span
-                    className={`ml-1.5 inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[10.5px] font-semibold border ${
+                    className={`ml-1.5 inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[12px] font-semibold border ${
                       isRedPerspectiveSlice
                         ? "bg-[#FEF2F2] text-[#DC2626] border-[#FECACA]"
                         : isBluePerspectiveSlice
@@ -885,12 +887,12 @@ export function RiftMacroMap({
                     {conditionedJungler ? ` · ${conditionedJungler}` : ""}
                   </span>
                   {draftShiftNote && (
-                    <span className="ml-1.5 inline-flex items-center rounded-full border border-[#FCD34D] bg-[#FFFBEB] px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#B45309]">
+                    <span className="ml-1.5 inline-flex items-center rounded-full border border-[#FCD34D] bg-[#FFFBEB] px-2 py-0.5 font-mono text-[12px] font-bold text-[#B45309]">
                       {draftShiftNote}
                     </span>
                   )}
                 </h3>
-                <p className="font-mono text-[11px] text-[#64748B] mt-0.5">
+                <p className="font-mono text-[12px] text-[#64748B] mt-0.5">
                   {seasonLabel} ({campStartLabel} camps · {scuttleTimerLabel} Scuttle · {grubsTimerLabel} Grubs) · Click any objective pit, lane pill, or zone tab below
                 </p>
               </div>
@@ -905,7 +907,7 @@ export function RiftMacroMap({
             </div>
 
             {draftShiftNote && (
-              <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-[11.5px] text-[#92400E]">
+              <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-[12px] text-[#92400E]">
                 <strong className="font-mono text-[#B45309]">{draftShiftNote}:</strong> Live lane matchups override the yellow historical pathing curve — track opposite-quad clear &amp; early dive setup on{" "}
                 <strong className="text-[#0F172A]">{computedPrimaryGank ? roleLabel(computedPrimaryGank, locale) : "target lane"}</strong>.
               </div>
@@ -918,7 +920,7 @@ export function RiftMacroMap({
               data-testid="telestrator-modal-inspector"
               className="luxury-card rounded-xl px-3.5 py-2.5 text-[12px] space-y-2"
             >
-              <div className="flex flex-wrap items-center gap-1 border-b border-[#E2E5EC] pb-1.5 font-mono text-[10px]">
+              <div className="flex flex-wrap items-center gap-1 border-b border-[#E2E5EC] pb-1.5 font-mono text-[12px]">
                 {(
                   [
                     ["overview", "All Map"],

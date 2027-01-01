@@ -49,8 +49,8 @@ function GlossaryTooltipPortal({
       }}
       className="pointer-events-none z-[120] w-60 max-w-[calc(100vw-24px)] rounded-xl border border-white/15 bg-[#080C17]/98 px-3 py-2 text-left font-sans normal-case tracking-normal shadow-2xl backdrop-blur-xl"
     >
-      <span className="block text-[11px] font-semibold text-[#7DD3FC]">{title}</span>
-      <span className="mt-0.5 block text-[11px] font-normal leading-relaxed text-[#CBD5E1] whitespace-normal">
+      <span className="block text-[12px] font-semibold text-[#7DD3FC]">{title}</span>
+      <span className="mt-0.5 block text-[12px] font-normal leading-relaxed text-[#CBD5E1] whitespace-normal">
         {desc}
       </span>
     </span>,

@@ -29,6 +29,7 @@ import {
   computeDraftToMacroLinkages,
   solve2026RoFsMinimax,
   type FiveAxisCompAudit,
+  formatWinPct,
 } from "@/lib/pro-coach";
 import type {
   DraftModelBundle,
@@ -170,14 +171,14 @@ export const IntelTabs = memo(function IntelTabs({
             Comp Profile · Rift Macro · First Selection · Ban Intent
           </span>
           {alertCount > 0 && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/18 border border-amber-400/30 px-2 py-0.5 font-mono text-[10.5px] font-semibold text-amber-200">
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/18 border border-amber-400/30 px-2 py-0.5 font-mono text-[12px] font-semibold text-amber-200">
               <AlertTriangle className="h-3 w-3" />
               {alertCount} {alertCount === 1 ? "alert" : "alerts"}
             </span>
           )}
         </div>
 
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.06] border border-white/[0.09] px-3 py-1 text-[11.5px] font-medium text-[#CBD5E1]">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.06] border border-white/[0.09] px-3 py-1 text-[12px] font-medium text-[#CBD5E1]">
           <span>{expanded ? "Hide" : "Expand"}</span>
           <ChevronDown
             className={`h-3.5 w-3.5 transition-transform duration-200 ${
@@ -214,7 +215,7 @@ export const IntelTabs = memo(function IntelTabs({
                 },
               ]}
             />
-            <span className="rounded-full bg-[#10B981]/14 border border-[#10B981]/25 px-3 py-1 font-mono text-[11px] font-semibold text-[#34D399]">
+            <span className="rounded-full bg-[#10B981]/14 border border-[#10B981]/25 px-3 py-1 font-mono text-[12px] font-semibold text-[#34D399]">
               LogLoss {winLogLoss} · P(A)+P(B)=100%
             </span>
           </div>
@@ -267,7 +268,7 @@ export const IntelTabs = memo(function IntelTabs({
                       <div className="studio-tile rounded-2xl p-4 space-y-3 text-[12px]">
                         <div className="flex items-center justify-between font-semibold">
                           <span className={`truncate max-w-[42%] ${ourSideColor}`}>{ourTeam.team_name}</span>
-                          <span className="rounded bg-white/[0.05] px-1.5 py-px font-mono text-[9.5px] text-[#94A3B8]">
+                          <span className="rounded bg-white/[0.05] px-1.5 py-px font-mono text-[12px] text-[#94A3B8]">
                             {useUnified10 ? "Scale 0–10" : "Scale 0–5"}
                           </span>
                           <span className={`truncate max-w-[42%] text-right ${oppSideColor}`}>{oppTeam.team_name}</span>
@@ -280,12 +281,12 @@ export const IntelTabs = memo(function IntelTabs({
                           ].map((side, sIdx) => (
                             <div key={sIdx} className="space-y-1.5">
                               {side.p.adPct === 0 && side.p.apPct === 0 ? (
-                                <div className="flex items-center justify-between font-mono text-[10.5px]">
+                                <div className="flex items-center justify-between font-mono text-[12px]">
                                   <span className="text-[#F87171]">No Carry Damage</span>
                                   <span className="text-[#64748B]">AD 0% · AP 0%</span>
                                 </div>
                               ) : (
-                                <div className="flex items-center justify-between font-mono text-[10.5px]">
+                                <div className="flex items-center justify-between font-mono text-[12px]">
                                   <span className="text-[#F5B963]">AD {side.p.adPct}%</span>
                                   <span className="text-[#A5B4FC]">AP {side.p.apPct}%</span>
                                 </div>
@@ -302,7 +303,7 @@ export const IntelTabs = memo(function IntelTabs({
                           {rows.map((r) => (
                             <div key={r.label} className="grid grid-cols-[36px_1fr_92px_1fr_36px] items-center gap-2">
                               <span
-                                className={`font-mono text-[11.5px] font-semibold ${
+                                className={`font-mono text-[12px] font-semibold ${
                                   r.ourVal > r.oppVal + 0.15 ? ourSideColor : "text-[#CBD5E1]"
                                 }`}
                               >
@@ -314,7 +315,7 @@ export const IntelTabs = memo(function IntelTabs({
                                   style={{ width: `${Math.min(100, (r.ourVal / scaleMax) * 100)}%` }}
                                 />
                               </div>
-                              <span className="text-center text-[11px] font-medium text-[#94A3B8] truncate">
+                              <span className="text-center text-[12px] font-medium text-[#94A3B8] truncate">
                                 {r.label}
                               </span>
                               <div className="flex h-2 justify-start overflow-hidden rounded-full bg-white/[0.06]">
@@ -324,7 +325,7 @@ export const IntelTabs = memo(function IntelTabs({
                                 />
                               </div>
                               <span
-                                className={`text-right font-mono text-[11.5px] font-semibold ${
+                                className={`text-right font-mono text-[12px] font-semibold ${
                                   r.oppVal > r.ourVal + 0.15 ? oppSideColor : "text-[#CBD5E1]"
                                 }`}
                               >
@@ -369,18 +370,18 @@ export const IntelTabs = memo(function IntelTabs({
                   {/* Draft-to-Macro Causal Linkage Callout (Real GRID deltas vs team baseline!) */}
                   {(activeOppCausalHits.jgHit || activeOppCausalHits.goldHits.length > 0) && (
                     <div className="studio-tile rounded-2xl p-3.5 space-y-2">
-                      <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-[#7DD3FC]">
+                      <div className="flex items-center justify-between gap-2 text-[12px] font-semibold text-[#7DD3FC]">
                         <span className="inline-flex items-center gap-1.5">
                           <TrendingUp className="h-3.5 w-3.5" />
                           <span>
                             {t(locale, "draft_macro_causal_title")} ({oppTeam.team_name})
                           </span>
                         </span>
-                        <span className="font-mono text-[10px] text-[#94A3B8]">
+                        <span className="font-mono text-[12px] text-[#94A3B8]">
                           {activeOppCausalHits.matchedBoard ? "Live locked read" : "Top causal shift"}
                         </span>
                       </div>
-                      <div className="space-y-1.5 text-[11.5px] tabular-nums">
+                      <div className="space-y-1.5 text-[12px] tabular-nums">
                         {activeOppCausalHits.jgHit && (
                           <div className="flex items-center justify-between gap-2 rounded-lg bg-black/35 px-2.5 py-1.5">
                             <span className="inline-flex items-center gap-1.5 text-white font-medium min-w-0">
@@ -394,7 +395,7 @@ export const IntelTabs = memo(function IntelTabs({
                                 {activeOppCausalHits.jgHit.champion} ({activeOppCausalHits.jgHit.games} games)
                               </span>
                             </span>
-                            <span className="font-mono text-[10.5px] text-[#6EE7B7] shrink-0">
+                            <span className="font-mono text-[12px] text-[#6EE7B7] shrink-0">
                               {activeOppCausalHits.jgHit.headlineDelta}
                               {activeOppCausalHits.jgHit.primaryGankLane
                                 ? ` · 1st ${roleLabel(activeOppCausalHits.jgHit.primaryGankLane, locale)}`
@@ -419,7 +420,7 @@ export const IntelTabs = memo(function IntelTabs({
                               </span>
                             </span>
                             <span
-                              className={`font-mono text-[10.5px] font-semibold shrink-0 ${
+                              className={`font-mono text-[12px] font-semibold shrink-0 ${
                                 g.gd14DeltaVsTeam >= 0 ? "text-[#34D399]" : "text-[#FDA4AF]"
                               }`}
                             >
@@ -440,7 +441,7 @@ export const IntelTabs = memo(function IntelTabs({
                     </span>
                     <div className="flex items-center gap-1.5">
                       <span
-                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10.5px] font-bold ${
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[12px] font-bold ${
                           oppMapSide === "blue"
                             ? "border-[#38BDF8]/40 bg-[#38BDF8]/15 text-[#7DD3FC]"
                             : "border-[#F43F5E]/40 bg-[#F43F5E]/15 text-[#FDA4AF]"
@@ -453,9 +454,9 @@ export const IntelTabs = memo(function IntelTabs({
                         />
                         <span>{oppSideBadgeLabel}</span>
                         {useOppSideSlice && oppSideSlice ? (
-                          <span className="opacity-80">· {oppSideSlice.summary.games} games</span>
+                          <span>· {oppSideSlice.summary.games} games</span>
                         ) : (
-                          <span className="opacity-75">· All-side fallback</span>
+                          <span>· All-side fallback</span>
                         )}
                       </span>
                     </div>
@@ -506,7 +507,7 @@ export const IntelTabs = memo(function IntelTabs({
                         {draftEdge.pregameBreakdown.oppStrengthRating ?? draftEdge.pregameBreakdown.oppElo})
                       </span>
                       <span className="font-mono font-semibold text-white">
-                        {(draftEdge.pregameBaseProb * 100).toFixed(1)}%
+                        {formatWinPct(draftEdge.pregameBaseProb).our}
                       </span>
                     </div>
                     <div className="flex items-center justify-between text-[#94A3B8]">
@@ -557,7 +558,7 @@ export const IntelTabs = memo(function IntelTabs({
                       </div>
                     ))}
                     <StructuralRiskNote draftEdge={draftEdge} ourTeam={ourTeam} oppTeam={oppTeam} tone="dark" />
-                    <p className="pt-2 text-[11.5px] text-[#94A3B8] leading-relaxed">
+                    <p className="pt-2 text-[12px] text-[#94A3B8] leading-relaxed">
                       Transparency: Pre-game win probability improves blind 2026 LogLoss over Elo+Side ({winLogLoss} vs 0.6516), while in-game execution still drives most variance. Comp Tempo &amp; Structure reflects the fitted 2026 logistic tempo weight; severe structural flaws (0 frontline, Full AD, off-role) are a hand-set Coach Rule shown as Structural Risk. They reorder suggestions but never change this Win%.
                     </p>
                   </div>
@@ -566,18 +567,18 @@ export const IntelTabs = memo(function IntelTabs({
                 <div className="studio-tile rounded-2xl p-5 space-y-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <div className="text-[11.5px] font-semibold uppercase tracking-wider text-[#38BDF8]">
+                      <div className="text-[12px] font-semibold uppercase tracking-wider text-[#38BDF8]">
                         {resolveMatchupEra(ourTeam, oppTeam).hasFirstSelection2026
                           ? t(locale, "rofs_minimax_title")
                           : "Side & Pick Order Advisor (2025 Era · Simulated under 2026 Rules)"}
                       </div>
-                      <p className="text-[11.5px] text-[#94A3B8]">
+                      <p className="text-[12px] text-[#94A3B8]">
                         {resolveMatchupEra(ourTeam, oppTeam).hasFirstSelection2026
                           ? t(locale, "rofs_minimax_sub")
                           : "Both teams are 2025 Season 15 rosters (pre-First Selection); branch floors apply 2026 global priors to each team's historical Blue/Red splits."}
                       </p>
                     </div>
-                    <div className="inline-flex rounded-xl bg-black/45 border border-white/[0.08] p-0.5 text-[11px]">
+                    <div className="inline-flex rounded-xl bg-black/45 border border-white/[0.08] p-0.5 text-[12px]">
                       <button
                         type="button"
                         onClick={() => setRofsSelector("us")}
@@ -610,7 +611,7 @@ export const IntelTabs = memo(function IntelTabs({
                     {rofsMinimax.branches.map((br) => (
                       <div
                         key={br.choiceId}
-                        className={`flex items-center justify-between gap-2.5 rounded-xl border px-3 py-2 text-[11.5px] ${
+                        className={`flex items-center justify-between gap-2.5 rounded-xl border px-3 py-2 text-[12px] ${
                           br.isOptimal
                             ? "border-[#10B981]/45 bg-[#10B981]/10"
                             : "border-white/[0.07] bg-black/30"
@@ -619,27 +620,27 @@ export const IntelTabs = memo(function IntelTabs({
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 font-semibold text-white">
                             {br.isOptimal && (
-                              <span className="rounded bg-[#10B981]/25 px-1.5 py-px font-mono text-[9px] font-bold text-[#6EE7B7]">
+                              <span className="rounded bg-[#10B981]/25 px-1.5 py-px font-mono text-[12px] font-bold text-[#6EE7B7]">
                                 {rofsSelector === "us" ? "OPTIMAL" : "LIKELY"}
                               </span>
                             )}
                             <span className="truncate">{br.choiceLabel}</span>
                           </div>
-                          <div className="text-[10.5px] text-[#94A3B8] truncate">
+                          <div className="text-[12px] text-[#94A3B8] truncate">
                             {br.oppCounterLabel} · {br.resultingCellLabel}
                           </div>
                         </div>
                         <div className="text-right font-mono shrink-0 tabular-nums">
                           <div className="text-[12.5px] font-bold text-[#7DD3FC]">
-                            {(br.ourMinimaxProb * 100).toFixed(1)}%
+                            {formatWinPct(br.ourMinimaxProb).our}
                           </div>
-                          <div className="text-[9.5px] text-[#64748B]">{br.ourEmpiricalRecord}</div>
+                          <div className="text-[12px] text-[#64748B]">{br.ourEmpiricalRecord}</div>
                         </div>
                       </div>
                     ))}
                   </div>
 
-                  <div className="flex flex-wrap gap-1.5 pt-1 border-t border-white/[0.07] font-mono text-[10.5px] text-[#94A3B8]">
+                  <div className="flex flex-wrap gap-1.5 pt-1 border-t border-white/[0.07] font-mono text-[12px] text-[#94A3B8]">
                     {fsAdvice.options.map((o) => (
                       <span key={o.id} className="rounded-full bg-white/[0.05] border border-white/[0.08] px-2.5 py-0.5">
                         {o.empiricalStat}
@@ -690,7 +691,7 @@ export const IntelTabs = memo(function IntelTabs({
                           </div>
                           <p className="text-[12px] text-[#94A3B8]">{d.detail}</p>
                           {d.counterAction && (
-                            <div className="text-[11.5px] font-medium text-[#7DD3FC]">{d.counterAction}</div>
+                            <div className="text-[12px] font-medium text-[#7DD3FC]">{d.counterAction}</div>
                           )}
                         </div>
                       ))}
@@ -706,11 +707,11 @@ export const IntelTabs = memo(function IntelTabs({
                         <span className="text-[13px] font-semibold text-white">
                           {oppTeam.team_name} · All 5 Roles Locked
                         </span>
-                        <span className="rounded-full border border-[#10B981]/35 bg-[#10B981]/12 px-2 py-0.5 font-mono text-[10px] font-bold text-[#6EE7B7]">
+                        <span className="rounded-full border border-[#10B981]/35 bg-[#10B981]/12 px-2 py-0.5 font-mono text-[12px] font-bold text-[#6EE7B7]">
                           Draft Complete
                         </span>
                       </div>
-                      <div className="grid grid-cols-5 gap-2 font-mono text-[10.5px]">
+                      <div className="grid grid-cols-5 gap-2 font-mono text-[12px]">
                         {ROLES.map((r) => {
                           const rp = oppRoleRes.resolvedPicks.find((p) => p.primaryRole === r);
                           return (
@@ -718,8 +719,8 @@ export const IntelTabs = memo(function IntelTabs({
                               key={r}
                               className="rounded-xl px-1.5 py-2.5 text-center border border-white/[0.08] bg-white/[0.03] space-y-1"
                             >
-                              <div className="text-[9.5px] text-[#94A3B8]">{roleLabel(r, locale)}</div>
-                              <div className="truncate text-[11px] font-semibold text-white">
+                              <div className="text-[12px] text-[#94A3B8]">{roleLabel(r, locale)}</div>
+                              <div className="truncate text-[12px] font-semibold text-white">
                                 {rp?.champion ?? "—"}
                               </div>
                             </div>
@@ -732,7 +733,7 @@ export const IntelTabs = memo(function IntelTabs({
                       <div className="text-[13px] font-semibold text-white">
                         {oppTeam.team_name} · {t(locale, "unfilled_roles")}
                       </div>
-                      <div className="grid grid-cols-5 gap-2 font-mono text-[11px]">
+                      <div className="grid grid-cols-5 gap-2 font-mono text-[12px]">
                         {ROLES.map((r) => {
                           const openP = oppRoleRes.openRoleProbs[r];
                           return (
@@ -744,7 +745,7 @@ export const IntelTabs = memo(function IntelTabs({
                                   : "border-white/[0.06] bg-white/[0.03] text-[#64748B]"
                               }`}
                             >
-                              <div className="text-[10.5px]">{roleLabel(r, locale)}</div>
+                              <div className="text-[12px]">{roleLabel(r, locale)}</div>
                               <div className="mt-1 font-broadcast text-[20px] font-bold leading-none">
                                 {Math.round(openP * 100)}%
                               </div>

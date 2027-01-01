@@ -57,7 +57,7 @@ export function KeyboardShortcutsModal({
 
   const renderGroup = (title: string, rows: Array<[string[], string]>) => (
     <div className="space-y-2">
-      <div className="font-mono text-[10.5px] font-bold uppercase tracking-wider text-[#7DD3FC]">
+      <div className="font-mono text-[12px] font-bold uppercase tracking-wider text-[#7DD3FC]">
         {title}
       </div>
       <div className="space-y-1.5">
@@ -71,7 +71,7 @@ export function KeyboardShortcutsModal({
               {keys.map((k) => (
                 <kbd
                   key={k}
-                  className="rounded-md border border-white/15 bg-black/55 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-white shadow-inner"
+                  className="rounded-md border border-white/15 bg-black/55 px-1.5 py-0.5 font-mono text-[12px] font-semibold text-white shadow-inner"
                 >
                   {k}
                 </kbd>
@@ -105,7 +105,7 @@ export function KeyboardShortcutsModal({
               <h2 className="font-display text-[18px] font-bold text-white leading-tight">
                 {t(locale, "shortcuts_title")}
               </h2>
-              <p className="text-[11.5px] text-[#94A3B8]">{t(locale, "shortcuts_sub")}</p>
+              <p className="text-[12px] text-[#94A3B8]">{t(locale, "shortcuts_sub")}</p>
             </div>
           </div>
           <button

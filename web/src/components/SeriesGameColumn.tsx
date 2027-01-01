@@ -105,7 +105,7 @@ export const SeriesGameColumn = memo(function SeriesGameColumn({
               : "gap-1 grid-cols-[96px_repeat(5,minmax(0,1fr))]"
         }`}
       >
-        <div className="font-mono text-[10px] uppercase tracking-wider text-[#64748B] self-end pb-1">
+        <div className="font-mono text-[12px] uppercase tracking-wider text-[#64748B] self-end pb-1">
           Lane / Starter
         </div>
         {visiblePlans.map((gp, gi) => {
@@ -150,13 +150,13 @@ export const SeriesGameColumn = memo(function SeriesGameColumn({
                 isInspected ? "ring-1 ring-[#38BDF8]/70 bg-[#38BDF8]/[0.06]" : ""
               }`}
             >
-              <div className="flex items-center justify-between gap-1 min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-1 min-w-0">
                 <span className="inline-flex items-center gap-1 font-broadcast text-[12.5px] font-bold uppercase tracking-wide text-white leading-none shrink-0">
-                  <span>Game {gp.gameNumber}</span>
+                  <span title={`Game ${gp.gameNumber}`}>{isBo1 || isBo3 ? "Game " : "G"}{gp.gameNumber}</span>
                   {winPct !== null && (
                     <span
                       title={`Projected ${ourTeam.team_name} Game ${gp.gameNumber} Win% (${formatBo5SelectionShort(sel.ourMapSide, sel.ourIsFirstPick)} · ${reachPct}% chance series reaches Game ${gp.gameNumber})`}
-                      className={`rounded px-1 py-px font-mono text-[8.5px] font-bold tabular-nums ${
+                      className={`rounded px-1 py-px font-mono text-[12px] font-bold tabular-nums ${
                         winPct >= 52
                           ? "bg-[#10B981]/20 text-[#6EE7B7]"
                           : winPct <= 48
@@ -175,14 +175,14 @@ export const SeriesGameColumn = memo(function SeriesGameColumn({
                     onLaunchGame(gp.gameNumber);
                   }}
                   title={`Launch Live Draft for Game ${gp.gameNumber} (${formatBo5SelectionShort(sel.ourMapSide, sel.ourIsFirstPick)}) with ${burnedPriorCount} prior picks Fearless-locked`}
-                  className="tactical-btn inline-flex items-center gap-0.5 whitespace-nowrap shrink-0 rounded-full border border-[#38BDF8]/55 bg-[#38BDF8]/22 px-1.5 py-0.5 text-[9px] font-bold text-white hover:bg-[#38BDF8] hover:text-[#05070B] cursor-pointer"
+                  className="tactical-btn inline-flex items-center gap-0.5 whitespace-nowrap shrink-0 rounded-full border border-[#38BDF8]/55 bg-[#38BDF8]/22 px-1.5 py-0.5 text-[12px] font-bold text-white hover:bg-[#38BDF8] hover:text-[#05070B] cursor-pointer"
                 >
                   <Play className="h-2.5 w-2.5 fill-current shrink-0" />
                   <span>Draft</span>
                 </button>
               </div>
 
-              <div className="flex items-center justify-between gap-1 min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-1 min-w-0">
                 <div
                   className="inline-flex items-center gap-0.5 shrink-0"
                   title={selTooltip}
@@ -194,11 +194,11 @@ export const SeriesGameColumn = memo(function SeriesGameColumn({
                     aria-label={`Game ${gp.gameNumber} map side: ${sel.ourMapSide === "blue" ? "Blue" : "Red"} (click to switch)`}
                     onClick={() => onToggleGameSelection(gi, "side")}
                     className={`rounded font-mono font-extrabold uppercase cursor-pointer transition-colors ${
-                      isBo3 ? "px-1.5 py-px text-[8.5px]" : "px-1 py-px text-[8px]"
+                      isBo3 ? "px-1.5 py-px text-[12px]" : "px-1 py-px text-[12px]"
                     } ${
                       sel.ourMapSide === "blue"
-                        ? "bg-[#2563EB]/30 text-[#93C5FD] border border-[#3B82F6]/50 hover:bg-[#2563EB]/50"
-                        : "bg-[#DC2626]/30 text-[#FCA5A5] border border-[#EF4444]/50 hover:bg-[#DC2626]/50"
+                        ? "bg-[#1D4ED8] text-white border border-[#1D4ED8] hover:bg-[#1E40AF]"
+                        : "bg-[#B91C1C] text-white border border-[#B91C1C] hover:bg-[#991B1B]"
                     }`}
                   >
                     {sel.ourMapSide === "blue" ? "Blue" : "Red"}
@@ -209,7 +209,7 @@ export const SeriesGameColumn = memo(function SeriesGameColumn({
                     aria-label={`Game ${gp.gameNumber} pick order: ${sel.ourIsFirstPick ? "1st Pick" : "2nd Pick"} (click to switch)`}
                     onClick={() => onToggleGameSelection(gi, "order")}
                     className={`rounded font-mono font-extrabold uppercase cursor-pointer transition-colors ${
-                      isBo3 ? "px-1.5 py-px text-[8.5px]" : "px-1 py-px text-[8px]"
+                      isBo3 ? "px-1.5 py-px text-[12px]" : "px-1 py-px text-[12px]"
                     } ${
                       sel.ourIsFirstPick
                         ? "bg-[#0E1014] text-white border border-[#0E1014] hover:opacity-90"
@@ -226,7 +226,7 @@ export const SeriesGameColumn = memo(function SeriesGameColumn({
                   </button>
                 </div>
 
-                <div className="flex items-center gap-1 min-w-0 font-mono text-[9.5px] tabular-nums">
+                <div className="flex items-center gap-1 min-w-0 font-mono text-[12px] tabular-nums">
                   {!isBo1 && (
                     <span
                       title={`Cumulative Hard Fearless picks burned before Game ${gp.gameNumber}: ${burnedPriorCount} burned`}
@@ -295,7 +295,7 @@ export const SeriesGameColumn = memo(function SeriesGameColumn({
                 }`}
               >
                 <div className="flex items-center justify-between gap-1">
-                  <span className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#38BDF8]">
+                  <span className="font-mono text-[12px] font-bold uppercase tracking-wider text-[#38BDF8]">
                     {roleLabel(r, locale)}
                   </span>
                   <span
@@ -304,7 +304,7 @@ export const SeriesGameColumn = memo(function SeriesGameColumn({
                         ? `${ourPl?.comfort_count_ge3 ?? 0} proven 3+ game comfort champions`
                         : "No GRID games for this player in this role"
                     }
-                    className="font-mono text-[9.5px] text-[#94A3B8]"
+                    className="font-mono text-[12px] text-[#94A3B8]"
                   >
                     {hasPlayerData(ourPl) ? `${ourPl?.comfort_count_ge3 ?? 0} pool` : "no data"}
                   </span>
@@ -394,19 +394,19 @@ export const SeriesGameColumn = memo(function SeriesGameColumn({
                           />
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center justify-between gap-1">
-                              <div className="truncate text-[11.5px] font-semibold text-white leading-tight">
+                              <div className="truncate text-[12px] font-semibold text-white leading-tight">
                                 {chOur}
                               </div>
                               {cellIssue?.severity === "warning" ? (
                                 <span
                                   title={cellIssue.detail}
-                                  className="shrink-0 rounded px-1 py-px font-mono text-[7.5px] font-bold uppercase tracking-tight bg-amber-500/25 text-amber-200"
+                                  className="shrink-0 rounded px-1 py-px font-mono text-[12px] font-bold uppercase tracking-tight bg-amber-500/25 text-amber-200"
                                 >
                                   BAN?
                                 </span>
                               ) : !cellIssue && isSpecialTag && allocTag ? (
                                 <span
-                                  className={`shrink-0 rounded px-1 py-px font-mono text-[7.5px] font-bold uppercase tracking-tight ${
+                                  className={`shrink-0 rounded px-1 py-px font-mono text-[12px] font-bold uppercase tracking-tight ${
                                     allocTag.tag === "deny"
                                       ? "bg-amber-500/22 text-amber-200"
                                       : "bg-[#A78BFA]/25 text-[#DDD6FE]"
@@ -416,7 +416,7 @@ export const SeriesGameColumn = memo(function SeriesGameColumn({
                                 </span>
                               ) : null}
                             </div>
-                            <div className="flex items-center gap-1 mt-0.5 font-mono text-[8.5px] tabular-nums">
+                            <div className="flex items-center gap-1 mt-0.5 font-mono text-[12px] tabular-nums">
                               {cellIssue?.severity === "error" ? (
                                 <span className="truncate font-bold text-[#FB7185]">
                                   Conflict!
@@ -442,7 +442,7 @@ export const SeriesGameColumn = memo(function SeriesGameColumn({
                           </div>
                         </>
                       ) : (
-                        <span className="w-full text-center font-mono text-[10px] text-[#64748B]">
+                        <span className="w-full text-center font-mono text-[12px] text-[#64748B]">
                           + {roleLabel(r, locale)}
                         </span>
                       )}
@@ -470,7 +470,8 @@ export const SeriesGameColumn = memo(function SeriesGameColumn({
                               className="!w-4 !h-4"
                             />
                             <span
-                              className={`truncate font-mono text-[10px] ${
+                              title={chOpp}
+                              className={`truncate font-mono text-[12px] ${
                                 oppCellIssue?.severity === "error"
                                   ? "font-bold text-[#FB7185]"
                                   : "text-[#94A3B8]"
@@ -480,7 +481,7 @@ export const SeriesGameColumn = memo(function SeriesGameColumn({
                             </span>
                           </>
                         ) : (
-                          <span className="truncate font-mono text-[9.5px] text-[#64748B]">
+                          <span className="truncate font-mono text-[12px] text-[#64748B]">
                             vs {oppPl?.player_name ?? "Opp"}
                           </span>
                         )}

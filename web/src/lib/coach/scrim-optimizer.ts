@@ -1002,10 +1002,15 @@ export function computeCrossLaneMapPressure(
     timing: isSeason16 ? "15:00 Herald · 20:00 Baron" : "20:00 Atakhan · 25:00 Baron",
     owner: baronOwner,
     badge:
+      // The owner is a composite of zone, siege and burn; do not call it Baron control while behind on burn.
       baronOwner === "ours"
-        ? "Baron & Pit Control"
+        ? ourBurn10 < oppBurn10
+          ? "Pit Zone & Siege Edge"
+          : "Baron & Pit Control"
         : baronOwner === "opp"
-          ? "Opp Baron / Pit Edge"
+          ? oppBurn10 < ourBurn10
+            ? "Opp Pit Zone & Siege Edge"
+            : "Opp Baron / Pit Edge"
           : "Even Mid-Late Macro",
     diveTag: baronDiveTag,
     detail:

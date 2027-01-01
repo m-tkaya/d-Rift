@@ -55,7 +55,7 @@ export class PanelErrorBoundary extends React.Component<
           role="alert"
           className="bento-card rounded-2xl border border-amber-400/35 bg-amber-500/[0.08] p-6 text-center space-y-3"
         >
-          <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/40 bg-amber-500/15 px-3 py-1 text-[11.5px] font-semibold text-amber-200">
+          <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/40 bg-amber-500/15 px-3 py-1 text-[12px] font-semibold text-amber-200">
             <AlertTriangle className="h-3.5 w-3.5" />
             <span>
               {this.state.isChunkError

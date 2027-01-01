@@ -10,3 +10,6 @@ export * from "./coach/stage-export";
 export * from "./coach/series-planner";
 export * from "./coach/scrim-optimizer";
 export * from "./coach/cockpit-intel";
+export * from "./coach/draft-verdict";
+export * from "./coach/win-pct";
+export * from "./coach/your-call";

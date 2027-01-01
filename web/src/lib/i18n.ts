@@ -467,3 +467,15 @@ export function localizeTellLabel(label: string, _locale: Locale = "en"): string
 export function possessive(name: string): string {
   return name.endsWith("s") || name.endsWith("S") ? `${name}'` : `${name}'s`;
 }
+
+/** "SP B1" -> "2nd-pick team, ban 1": the short codes stay in the timeline and exports only. */
+export function plainTurnLabel(label: string): string {
+  const m = /^(FP|SP) ([BP])(\d)$/.exec(label);
+  if (!m) return label;
+  return `${m[1] === "FP" ? "1st" : "2nd"}-pick team, ${m[2] === "B" ? "ban" : "pick"} ${m[3]}`;
+}
+
+/** Display names for coach tags. The tag keys stay as they are for the ranking code. */
+export function plainTag(tag: string): string {
+  return tag === "Comp Deny" ? "Breaks their comp" : tag;
+}

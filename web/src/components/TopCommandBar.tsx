@@ -144,7 +144,7 @@ export function TopCommandBar({
                 </span>
                 <span
                   title={`Latest official GRID pro match patch (${latestPatch})`}
-                  className={`hidden 2xl:inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
+                  className={`hidden 2xl:inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[12px] font-semibold tabular-nums ${
                     isDark
                       ? "bg-[#171D2C] border-white/[0.08] text-[#94A3B8]"
                       : "bg-[#F3F5F8] border-[#E4E7EC] text-[#667085]"
@@ -167,7 +167,7 @@ export function TopCommandBar({
                 type="button"
                 onClick={() => onOpenTeamPicker("our")}
                 aria-label={`${getTeamTag(ourTeam.team_name)} — ${ourTeam.team_name} (Switch our team)`}
-                className={`inline-flex min-h-[36px] items-center gap-1 rounded-md px-1.5 py-1 border text-[10.5px] font-extrabold cursor-pointer ${
+                className={`inline-flex min-h-[36px] items-center gap-1 rounded-md px-1.5 py-1 border text-[12px] font-extrabold cursor-pointer ${
                   isDark
                     ? "bg-[#0284C7]/25 border-[#38BDF8]/40 text-white"
                     : "bg-[#F0F9FF] border-[#BAE6FD] text-[#0369A1]"
@@ -193,7 +193,7 @@ export function TopCommandBar({
                 type="button"
                 onClick={() => onOpenTeamPicker("opp")}
                 aria-label={`${getTeamTag(oppTeam.team_name)} — ${oppTeam.team_name} (Switch opponent)`}
-                className={`inline-flex min-h-[36px] items-center rounded-md px-1.5 py-1 border text-[10.5px] font-extrabold cursor-pointer ${
+                className={`inline-flex min-h-[36px] items-center rounded-md px-1.5 py-1 border text-[12px] font-extrabold cursor-pointer ${
                   isDark
                     ? "bg-[#E11D48]/25 border-[#FB7185]/35 text-white"
                     : "bg-[#FFF1F2] border-[#FECDD3] text-[#BE123C]"
@@ -216,7 +216,7 @@ export function TopCommandBar({
                 onClick={() => onOpenTeamPicker("our")}
                 aria-label={`${getTeamTag(ourTeam.team_name)} — ${ourTeam.team_name} (Switch our team)`}
                 title={`Coaching (You): ${ourTeam.team_name} — Click to switch our team`}
-                className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg px-2 py-0.5 border text-[11px] font-extrabold tracking-tight cursor-pointer ${
+                className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg px-2 py-0.5 border text-[12px] font-extrabold tracking-tight cursor-pointer ${
                   isDark
                     ? "bg-[#0284C7]/24 border-[#38BDF8]/40 text-white hover:bg-[#0284C7]/40"
                     : "bg-white border-[#BAE6FD] text-[#0B0F17] hover:border-[#0284C7] shadow-[0_1px_2px_rgba(11,15,23,0.04)]"
@@ -224,7 +224,7 @@ export function TopCommandBar({
               >
                 <TeamCrest name={ourTeam.team_name} region={ourTeam.explorer.region} size="xs" bare />
                 <span
-                  className={`rounded px-1 py-px font-mono text-[8.5px] font-extrabold uppercase tracking-wider leading-none ${
+                  className={`rounded px-1 py-px font-mono text-[12px] font-extrabold uppercase tracking-wider leading-none ${
                     isDark
                       ? "bg-[#38BDF8]/25 text-[#BAE6FD]"
                       : "bg-[#E0F2FE] text-[#0369A1]"
@@ -238,7 +238,7 @@ export function TopCommandBar({
                 onClick={onSwapTeams}
                 aria-label={`VS — ${t(locale, "swap_teams")}`}
                 title={`${t(locale, "swap_teams")} (${ourTeam.team_name} ⇄ ${oppTeam.team_name})`}
-                className={`tactical-btn group inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-[10px] font-bold cursor-pointer ${
+                className={`tactical-btn group inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-[12px] font-bold cursor-pointer ${
                   isDark
                     ? "text-[#CBD5E1] hover:bg-white/[0.08] hover:text-[#38BDF8]"
                     : "text-[#475467] hover:bg-white hover:text-[#0284C7]"
@@ -257,7 +257,7 @@ export function TopCommandBar({
                 onClick={() => onOpenTeamPicker("opp")}
                 aria-label={`${getTeamTag(oppTeam.team_name)} — ${oppTeam.team_name} (Switch opponent)`}
                 title={`Opponent: ${oppTeam.team_name} — Click to switch opponent`}
-                className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg px-2 py-0.5 border text-[11px] font-extrabold tracking-tight cursor-pointer ${
+                className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg px-2 py-0.5 border text-[12px] font-extrabold tracking-tight cursor-pointer ${
                   isDark
                     ? "bg-[#E11D48]/22 border-[#FB7185]/35 text-white hover:bg-[#E11D48]/38"
                     : "bg-white border-[#FECDD3] text-[#0B0F17] hover:border-[#E11D48] shadow-[0_1px_2px_rgba(11,15,23,0.04)]"
@@ -272,7 +272,7 @@ export function TopCommandBar({
               role="group"
               aria-label="Global match format"
               data-testid="global-format-toggle"
-              className={`hidden lg:inline-flex items-center rounded-xl border p-0.5 font-mono text-[11px] font-bold ${
+              className={`hidden lg:inline-flex items-center rounded-xl border p-0.5 font-mono text-[12px] font-bold ${
                 isDark
                   ? "bg-[#111622] border-white/[0.1]"
                   : "bg-[#F3F5F8] border-[#E4E7EC]"
@@ -375,7 +375,7 @@ export function TopCommandBar({
               onClick={onOpenCommandSearch}
               aria-label="Global Search (Ctrl+K)"
               title="Global Search (Ctrl+K)"
-              className={`tactical-btn inline-flex min-h-[36px] sm:h-8 justify-center items-center gap-1 whitespace-nowrap shrink-0 rounded-lg border px-2 sm:px-2.5 text-[11px] sm:text-[12px] font-medium cursor-pointer ${
+              className={`tactical-btn inline-flex min-h-[36px] sm:h-8 justify-center items-center gap-1 whitespace-nowrap shrink-0 rounded-lg border px-2 sm:px-2.5 text-[12px] font-medium cursor-pointer ${
                 isDark
                   ? "border-white/[0.1] bg-[#111622] text-[#CBD5E1] hover:border-white/25 hover:text-white"
                   : "border-[#E4E7EC] bg-[#F8F9FA] text-[#344054] hover:border-[#CBD5E1] hover:text-[#0B0F17]"
@@ -385,7 +385,7 @@ export function TopCommandBar({
               <span>Search</span>
               <kbd
                 aria-hidden="true"
-                className={`hidden sm:inline rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                className={`hidden sm:inline rounded px-1.5 py-0.5 font-mono text-[12px] ${
                   isDark
                     ? "bg-white/[0.08] text-[#CBD5E1]"
                     : "bg-white border border-[#E4E7EC] text-[#475467]"
@@ -400,7 +400,7 @@ export function TopCommandBar({
               data-testid="header-jetbrains-ide-btn"
               onClick={onJumpJetBrainsIde}
               title="Native Kotlin IntelliJ/PyCharm IDE Plugin (.drift DSL) + 10-Tool MCP Server"
-              className={`hidden xl:inline-flex tactical-btn h-8 items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border px-2.5 font-mono text-[11px] font-semibold cursor-pointer ${
+              className={`hidden xl:inline-flex tactical-btn h-8 items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border px-2.5 font-mono text-[12px] font-semibold cursor-pointer ${
                 isDark
                   ? "border-[#38BDF8]/35 bg-[#0284C7]/15 text-[#BAE6FD] hover:border-[#38BDF8]/60 hover:bg-[#0284C7]/25 hover:text-white"
                   : "border-[#BAE6FD] bg-[#F0F9FF] text-[#0369A1] hover:border-[#0284C7] hover:bg-[#E0F2FE]"
@@ -443,7 +443,7 @@ export function TopCommandBar({
                 aria-expanded={toolsMenuOpen}
                 aria-label={t(locale, "nav_tools_menu")}
                 onClick={() => onSetToolsMenuOpen((o) => !o)}
-                className={`tactical-btn inline-flex min-h-[36px] sm:h-8 justify-center items-center gap-1 whitespace-nowrap shrink-0 rounded-lg border px-2 sm:px-2.5 text-[11px] sm:text-[12px] font-medium cursor-pointer ${
+                className={`tactical-btn inline-flex min-h-[36px] sm:h-8 justify-center items-center gap-1 whitespace-nowrap shrink-0 rounded-lg border px-2 sm:px-2.5 text-[12px] font-medium cursor-pointer ${
                   toolsMenuOpen
                     ? isDark
                       ? "border-white/30 bg-white/12 text-white"
@@ -475,7 +475,7 @@ export function TopCommandBar({
                         : "border-[#E4E7EC] bg-white text-[#0B0F17] shadow-[0_20px_50px_-14px_rgba(11,15,23,0.18)]"
                     }`}
                   >
-                    <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[#667085]">
+                    <div className="px-2.5 py-1.5 text-[12px] font-bold uppercase tracking-wider text-[#667085]">
                       {t(locale, "nav_tools_menu")}
                     </div>
 
@@ -513,7 +513,7 @@ export function TopCommandBar({
                         <span>60-Second Guided Demo</span>
                       </span>
                       {showTourInvite && (
-                        <span className="rounded bg-[#0284C7]/15 px-1.5 py-px font-mono text-[9.5px] font-bold text-[#0284C7]">
+                        <span className="rounded bg-[#0284C7]/15 px-1.5 py-px font-mono text-[12px] font-bold text-[#0284C7]">
                           Tour
                         </span>
                       )}
@@ -551,7 +551,7 @@ export function TopCommandBar({
                         <FileText className={`h-4 w-4 ${isDark ? "text-[#38BDF8]" : "text-[#0284C7]"}`} />
                         <span>Print Stage Sheet</span>
                       </span>
-                      <span className="font-mono text-[10px] text-[#667085]">1-Page A4</span>
+                      <span className="font-mono text-[12px] text-[#667085]">1-Page A4</span>
                     </button>
 
                     <button
@@ -588,7 +588,7 @@ export function TopCommandBar({
                         <BarChart3 className={`h-4 w-4 ${isDark ? "text-[#34D399]" : "text-[#059669]"}`} />
                         <span>{t(locale, "nav_methodology")}</span>
                       </span>
-                      <span className={`font-mono text-[11px] font-bold ${isDark ? "text-[#34D399]" : "text-[#059669]"}`}>
+                      <span className={`font-mono text-[12px] font-bold ${isDark ? "text-[#34D399]" : "text-[#059669]"}`}>
                         {top5Pct}%
                       </span>
                     </button>
@@ -610,7 +610,7 @@ export function TopCommandBar({
                         <span>{t(locale, "shortcuts_btn")}</span>
                       </span>
                       <kbd
-                        className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                        className={`rounded px-1.5 py-0.5 font-mono text-[12px] font-semibold ${
                           isDark
                             ? "bg-white/[0.1] text-[#CBD5E1]"
                             : "bg-[#F3F5F8] text-[#344054]"
@@ -646,7 +646,7 @@ export function TopCommandBar({
                   key={id}
                   type="button"
                   onClick={() => onNavigateWorkspace(id)}
-                  className={`shrink-0 inline-flex items-center rounded-lg px-2 sm:px-2.5 py-1.5 min-h-[36px] text-[11.5px] sm:text-[12px] cursor-pointer ${
+                  className={`shrink-0 inline-flex items-center rounded-lg px-2 sm:px-2.5 py-1.5 min-h-[36px] text-[12px] cursor-pointer ${
                     active
                       ? isDark
                         ? "bg-[#F4F6FB] text-[#05070B] font-bold"
@@ -663,7 +663,7 @@ export function TopCommandBar({
             <button
               type="button"
               onClick={() => onNavigateWorkspace("proof")}
-              className={`shrink-0 inline-flex items-center gap-1 rounded-lg px-2 sm:px-2.5 py-1.5 min-h-[36px] text-[11.5px] sm:text-[12px] cursor-pointer ${
+              className={`shrink-0 inline-flex items-center gap-1 rounded-lg px-2 sm:px-2.5 py-1.5 min-h-[36px] text-[12px] cursor-pointer ${
                 workspace === "proof"
                   ? "bg-[#059669] text-white font-bold"
                   : isDark
@@ -679,7 +679,7 @@ export function TopCommandBar({
           <div
             role="group"
             aria-label="Mobile match format"
-            className={`inline-flex shrink-0 items-center rounded-lg border p-0.5 font-mono text-[10.5px] font-bold ${
+            className={`inline-flex shrink-0 items-center rounded-lg border p-0.5 font-mono text-[12px] font-bold ${
               isDark ? "bg-[#111622] border-white/[0.1]" : "bg-[#F3F5F8] border-[#E4E7EC]"
             }`}
           >

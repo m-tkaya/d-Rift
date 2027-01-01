@@ -283,13 +283,13 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
                 {item.contested && (
                   <span
                     title="Played by both laners (Contested)"
-                    className="rounded bg-amber-500/22 px-1 py-px font-mono text-[8.5px] font-bold text-amber-200 shrink-0"
+                    className="rounded bg-amber-500/22 px-1 py-px font-mono text-[12px] font-bold text-amber-200 shrink-0"
                   >
                     2×
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-1.5 font-mono text-[10px] text-[#94A3B8] tabular-nums">
+              <div className="flex items-center gap-1.5 font-mono text-[12px] text-[#94A3B8] tabular-nums">
                 {item.games > 0 ? (
                   <>
                     <span
@@ -321,7 +321,7 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
           </div>
 
           <span
-            className={`shrink-0 rounded-md border px-1.5 py-0.5 font-mono text-[9px] font-bold tracking-tight ${badge.cls}`}
+            className={`shrink-0 rounded-md border px-1.5 py-0.5 font-mono text-[12px] font-bold tracking-tight ${badge.cls}`}
           >
             {badge.label}
           </span>
@@ -349,7 +349,7 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
                       onSetPoolOverride(teamId, role, item.champion, active ? null : tagVal);
                       setEditingKey(null);
                     }}
-                    className={`tactical-btn inline-flex items-center gap-0.5 rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold cursor-pointer ${
+                    className={`tactical-btn inline-flex items-center gap-0.5 rounded-md border px-2 py-0.5 font-mono text-[12px] font-bold cursor-pointer ${
                       active
                         ? "border-white bg-white text-[#05070B]"
                         : "border-white/15 bg-white/[0.06] text-[#E2E8F0] hover:bg-white/[0.14]"
@@ -367,7 +367,7 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
                     onSetPoolOverride(teamId, role, item.champion, null);
                     setEditingKey(null);
                   }}
-                  className="rounded-md px-1.5 py-0.5 font-mono text-[10px] text-[#94A3B8] hover:text-white cursor-pointer"
+                  className="rounded-md px-1.5 py-0.5 font-mono text-[12px] text-[#94A3B8] hover:text-white cursor-pointer"
                 >
                   Auto
                 </button>
@@ -386,7 +386,7 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
                   role,
                 })
               }
-              className="inline-flex items-center gap-1 rounded-md border border-[#A78BFA]/35 bg-[#A78BFA]/15 px-2 py-0.5 text-[10px] font-semibold text-[#DDD6FE] hover:bg-[#A78BFA]/28 cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-md border border-[#A78BFA]/35 bg-[#A78BFA]/15 px-2 py-0.5 text-[12px] font-semibold text-[#DDD6FE] hover:bg-[#A78BFA]/28 cursor-pointer"
             >
               <Film className="h-2.5 w-2.5" />
               <span>Film</span>
@@ -404,16 +404,16 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#38BDF8]/30 bg-[#38BDF8]/12 px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-[#7DD3FC]">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#38BDF8]/30 bg-[#38BDF8]/12 px-2.5 py-0.5 font-mono text-[12px] font-semibold text-[#7DD3FC]">
                 <Layers className="h-3 w-3" />
                 <span>COACH POOL SHEET</span>
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/30 bg-amber-500/12 px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-amber-200">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/30 bg-amber-500/12 px-2.5 py-0.5 font-mono text-[12px] font-semibold text-amber-200">
                 <Swords className="h-3 w-3" />
                 <span>{totalContested} contested picks</span>
               </span>
               {customCount > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-[#A78BFA]/35 bg-[#A78BFA]/15 px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-[#DDD6FE]">
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#A78BFA]/35 bg-[#A78BFA]/15 px-2.5 py-0.5 font-mono text-[12px] font-semibold text-[#DDD6FE]">
                   <Tag className="h-3 w-3" />
                   <span>{customCount} custom {customCount === 1 ? "tag" : "tags"}</span>
                 </span>
@@ -480,7 +480,7 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
                   type="button"
                   aria-pressed={active}
                   onClick={() => setFilter(id)}
-                  className={`tactical-btn rounded-full border px-3 py-1 text-[11.5px] font-medium cursor-pointer ${
+                  className={`tactical-btn rounded-full border px-3 py-1 text-[12px] font-medium cursor-pointer ${
                     active
                       ? "border-white bg-white text-[#05070B] font-semibold shadow-sm"
                       : "border-white/[0.09] bg-white/[0.03] text-[#CBD5E1] hover:border-white/25 hover:text-white"
@@ -492,7 +492,7 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
             })}
           </div>
 
-          <div className="hidden xl:flex flex-wrap items-center gap-2.5 text-[11px] text-[#94A3B8]">
+          <div className="hidden xl:flex flex-wrap items-center gap-2.5 text-[12px] text-[#94A3B8]">
             <span className="inline-flex items-center gap-1 text-[#FDBA74]">
               <Ban className="h-3 w-3 text-[#FB923C]" />
               Target Ban
@@ -531,25 +531,25 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
               {/* Lane Header */}
               <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-white/[0.07] bg-white/[0.02] px-4 py-3 sm:px-5">
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <span className="rounded-lg bg-[#38BDF8]/18 border border-[#38BDF8]/30 px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase tracking-wider text-[#7DD3FC]">
+                  <span className="rounded-lg bg-[#38BDF8]/18 border border-[#38BDF8]/30 px-2.5 py-0.5 font-mono text-[12px] font-bold uppercase tracking-wider text-[#7DD3FC]">
                     {roleLabel(row.role, locale)}
                   </span>
                   <div className="flex items-center gap-2 text-[13.5px] font-semibold">
                     <TeamCrest name={ourTeam.team_name} region={ourTeam.explorer.region} size="xs" />
                     <span className="text-white">{row.ourPlayer.player_name}</span>
-                    <span className="font-mono text-[11px] text-[#7DD3FC] tabular-nums">
+                    <span className="font-mono text-[12px] text-[#7DD3FC] tabular-nums">
                       ({row.ourComfortCount})
                     </span>
                     <span className="text-[#64748B] font-normal">vs</span>
                     <span className="text-white">{row.oppPlayer.player_name}</span>
-                    <span className="font-mono text-[11px] text-[#FDA4AF] tabular-nums">
+                    <span className="font-mono text-[12px] text-[#FDA4AF] tabular-nums">
                       ({row.oppComfortCount})
                     </span>
                     <TeamCrest name={oppTeam.team_name} region={oppTeam.explorer.region} size="xs" />
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                <div className="flex flex-wrap items-center gap-2 text-[12px]">
                   {row.contestedChamps.length > 0 && (
                     <div className="flex flex-wrap items-center gap-1">
                       <span className="text-amber-200/90 font-semibold">
@@ -566,7 +566,7 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
                       {row.contestedChamps.length > 3 && (
                         <span
                           title={row.contestedChamps.slice(3).join(", ")}
-                          className="rounded-md border border-amber-400/30 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-200 tabular-nums"
+                          className="rounded-md border border-amber-400/30 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[12px] font-semibold text-amber-200 tabular-nums"
                         >
                           +{row.contestedChamps.length - 3}
                         </span>
@@ -574,7 +574,7 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
                     </div>
                   )}
                   <span
-                    className={`rounded-full px-2 py-0.5 font-mono text-[10.5px] font-semibold tabular-nums ${
+                    className={`rounded-full px-2 py-0.5 font-mono text-[12px] font-semibold tabular-nums ${
                       depthDelta > 0
                         ? "bg-[#10B981]/15 text-[#6EE7B7]"
                         : depthDelta < 0
@@ -596,7 +596,7 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
               <div className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-white/[0.07]">
                 {/* OUR STARTER POOL */}
                 <div className="p-3.5 sm:p-4 space-y-2.5">
-                  <div className="flex items-center justify-between text-[11px]">
+                  <div className="flex items-center justify-between text-[12px]">
                     <span className="font-semibold uppercase tracking-wider text-[#7DD3FC]">
                       {ourTeam.team_name} · {row.ourPlayer.player_name}
                     </span>
@@ -621,7 +621,7 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
                       )}
                     </div>
                   ) : (
-                    <div className="rounded-xl border border-white/[0.05] bg-white/[0.015] px-3 py-4 text-center text-[11.5px] text-[#64748B]">
+                    <div className="rounded-xl border border-white/[0.05] bg-white/[0.015] px-3 py-4 text-center text-[12px] text-[#64748B]">
                       No champions match this filter.
                     </div>
                   )}
@@ -629,7 +629,7 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
 
                 {/* OPP STARTER POOL */}
                 <div className="p-3.5 sm:p-4 space-y-2.5">
-                  <div className="flex items-center justify-between text-[11px]">
+                  <div className="flex items-center justify-between text-[12px]">
                     <span className="font-semibold uppercase tracking-wider text-[#FDA4AF]">
                       {oppTeam.team_name} · {row.oppPlayer.player_name}
                     </span>
@@ -654,7 +654,7 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
                       )}
                     </div>
                   ) : (
-                    <div className="rounded-xl border border-white/[0.05] bg-white/[0.015] px-3 py-4 text-center text-[11.5px] text-[#64748B]">
+                    <div className="rounded-xl border border-white/[0.05] bg-white/[0.015] px-3 py-4 text-center text-[12px] text-[#64748B]">
                       No champions match this filter.
                     </div>
                   )}

@@ -39,6 +39,8 @@ interface TacticalBoardReadProps {
   bot2v2Read?: Bot2v2MatchupRead | null;
   winCondition: CompWinConditionRead;
   fiveAxis?: FiveAxisCompAudit;
+  /** On a finished draft the verdict card already judges both comps; only the lane reads stay here. */
+  lanesOnly?: boolean;
   crossRoleBlueprints?: CrossRoleCompBlueprint[];
   coordinatedPackages?: CoordinatedCompPackage[];
   canQuickPick?: boolean;
@@ -80,6 +82,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
   bot2v2Read,
   winCondition,
   fiveAxis,
+  lanesOnly = false,
   crossRoleBlueprints,
   coordinatedPackages,
   canQuickPick,
@@ -144,10 +147,11 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
       className="scroll-mt-24 bento-card rounded-[24px] overflow-hidden"
     >
       {/* 1. COMPOSITION WIN-CONDITION CLASH STRIP */}
+      {!lanesOnly && (
       <div className="border-b border-white/[0.07] bg-white/[0.018] px-4 py-3 sm:px-5 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#38BDF8]/30 bg-[#38BDF8]/12 px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-wide text-[#7DD3FC]">
+            <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#38BDF8]/30 bg-[#38BDF8]/12 px-2 py-0.5 text-[12px] font-bold uppercase tracking-wide text-[#7DD3FC]">
               <Crosshair className="h-3 w-3" />
               <span>{t(locale, "win_con_label")}</span>
             </span>
@@ -156,17 +160,17 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
               <>
                 <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-white">
                   <span className={ourAccentText}>{winCondition.ourIdentity.label}</span>
-                  <span className="text-[#64748B] font-mono text-[10.5px]">
+                  <span className="text-[#64748B] font-mono text-[12px]">
                     ({winCondition.ourIdentity.spikeWindow})
                   </span>
                   <span className="text-[#64748B]">vs</span>
                   <span className={oppAccentText}>{winCondition.oppIdentity.label}</span>
-                  <span className="text-[#64748B] font-mono text-[10.5px]">
+                  <span className="text-[#64748B] font-mono text-[12px]">
                     ({winCondition.oppIdentity.spikeWindow})
                   </span>
                 </span>
                 <span
-                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold ${clockBadgeCls}`}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[12px] font-semibold ${clockBadgeCls}`}
                 >
                   <Clock className="h-3 w-3" />
                   <span>{clockBadgeText}</span>
@@ -181,7 +185,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
             {winCondition.callouts.map((c) => (
               <span
                 key={c.label}
-                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold ${
+                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[12px] font-semibold ${
                   c.tone === "positive"
                     ? "border-[#10B981]/30 bg-[#10B981]/12 text-[#6EE7B7]"
                     : c.tone === "warning"
@@ -201,7 +205,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
               <button
                 type="button"
                 onClick={onResetFlexOverrides}
-                className="tactical-btn inline-flex items-center gap-1 rounded-full border border-[#A78BFA]/40 bg-[#A78BFA]/15 px-2.5 py-0.5 text-[10.5px] font-semibold text-[#DDD6FE] hover:bg-[#A78BFA]/25 cursor-pointer"
+                className="tactical-btn inline-flex items-center gap-1 rounded-full border border-[#A78BFA]/40 bg-[#A78BFA]/15 px-2.5 py-0.5 text-[12px] font-semibold text-[#DDD6FE] hover:bg-[#A78BFA]/25 cursor-pointer"
               >
                 <RotateCcw className="h-3 w-3" />
                 <span>{t(locale, "flex_reset_btn")}</span>
@@ -212,7 +216,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
               aria-expanded={!compactBoard}
               onClick={() => setCompactBoard((prev) => !prev)}
               title={compactBoard ? "Expand Bot 2v2, 5-Lane & 5-Axis board read" : "Collapse to 1-line Win-Condition summary"}
-              className="tactical-btn inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.05] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#CBD5E1] hover:bg-white/[0.1] cursor-pointer"
+              className="tactical-btn inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.05] px-2.5 py-0.5 text-[12px] font-semibold text-[#CBD5E1] hover:bg-white/[0.1] cursor-pointer"
             >
               {compactBoard ? <ChevronDown className="h-3 w-3" /> : <ChevronUp className="h-3 w-3" />}
               <span>{compactBoard ? "Expand Read" : "Compact"}</span>
@@ -241,15 +245,15 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
               return (
                 <div
                   key={`${bp.ruleId}-${bp.triggerLabel}`}
-                  className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-xl border border-white/[0.08] bg-black/25 px-3 py-2 text-[11.5px]"
+                  className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-xl border border-white/[0.08] bg-black/25 px-3 py-2 text-[12px]"
                 >
                   <span
-                    className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-bold shrink-0 ${badgeCls}`}
+                    className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[12px] font-bold shrink-0 ${badgeCls}`}
                   >
                     <Sparkles className="h-2.5 w-2.5" />
                     <span>{bp.triggerLabel}</span>
                   </span>
-                  <span className="text-[#CBD5E1] text-[11.5px]">{bp.headline}</span>
+                  <span className="text-[#CBD5E1] text-[12px]">{bp.headline}</span>
                   <div className="flex flex-wrap items-center gap-1.5">
                     {bp.options.map((opt) => {
                       const chipBody = (
@@ -261,9 +265,9 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                             className="!w-4 !h-4"
                           />
                           <span className="font-semibold text-white">{opt.champion}</span>
-                          <span className="font-mono text-[9.5px] text-[#7DD3FC]">{opt.tag}</span>
+                          <span className="font-mono text-[12px] text-[#7DD3FC]">{opt.tag}</span>
                           {opt.playerGames > 0 && (
-                            <span className="font-mono text-[9.5px] text-[#94A3B8]">
+                            <span className="font-mono text-[12px] text-[#94A3B8]">
                               {opt.playerName} {opt.playerGames} {opt.playerGames === 1 ? "game" : "games"}
                               {opt.playerWrPct !== null ? ` (${opt.playerWrPct}%)` : ""}
                             </span>
@@ -275,14 +279,14 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                           key={`${bp.ruleId}-${opt.role}-${opt.champion}`}
                           type="button"
                           onClick={() => onQuickPick(opt.champion)}
-                          className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-white/14 bg-white/[0.06] px-2 py-0.5 text-[11px] hover:border-[#38BDF8]/60 hover:bg-[#38BDF8]/15 cursor-pointer"
+                          className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-white/14 bg-white/[0.06] px-2 py-0.5 text-[12px] hover:border-[#38BDF8]/60 hover:bg-[#38BDF8]/15 cursor-pointer"
                         >
                           {chipBody}
                         </button>
                       ) : (
                         <span
                           key={`${bp.ruleId}-${opt.role}-${opt.champion}`}
-                          className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[11px]"
+                          className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[12px]"
                         >
                           {chipBody}
                         </span>
@@ -298,7 +302,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
         {/* 1A-2. COORDINATED MULTI-LANE PACKAGES (1–4 Open-Slot Pro Draft Plans) */}
         {!compactBoard && coordinatedPackages && coordinatedPackages.length > 0 && (
           <div className="pt-2 border-t border-white/[0.06] space-y-1.5">
-            <div className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-[#94A3B8]">
+            <div className="flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-wide text-[#94A3B8]">
               <Sparkles className="h-3 w-3 text-[#A78BFA]" />
               <span>Coordinated Multi-Lane Packages (Bot–Sup & Team Synergy)</span>
             </div>
@@ -312,11 +316,11 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                     className="rounded-xl border border-white/[0.08] bg-black/25 px-3 py-2 space-y-1.5"
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <span className="text-[11px] font-bold text-white leading-snug">
+                      <span className="text-[12px] font-bold text-white leading-snug">
                         {pkg.title}
                       </span>
                       <div className="flex items-center gap-1 shrink-0">
-                        <span className="rounded bg-[#A78BFA]/20 border border-[#A78BFA]/35 px-1.5 py-px font-mono text-[9.5px] font-bold text-[#DDD6FE]">
+                        <span className="rounded bg-[#A78BFA]/20 border border-[#A78BFA]/35 px-1.5 py-px font-mono text-[12px] font-bold text-[#DDD6FE]">
                           {exactSlotCount}-Slot
                         </span>
                         {onPinPackage && (
@@ -324,7 +328,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                             type="button"
                             onClick={() => onPinPackage(pkg)}
                             title="Pin this package to the top Live Blueprint bar"
-                            className="tactical-btn inline-flex items-center gap-0.5 rounded bg-[#38BDF8]/18 border border-[#38BDF8]/40 px-1.5 py-px text-[9.5px] font-bold text-[#7DD3FC] hover:bg-[#38BDF8]/30 cursor-pointer"
+                            className="tactical-btn inline-flex items-center gap-0.5 rounded bg-[#38BDF8]/18 border border-[#38BDF8]/40 px-1.5 py-px text-[12px] font-bold text-[#7DD3FC] hover:bg-[#38BDF8]/30 cursor-pointer"
                           >
                             <Pin className="h-2.5 w-2.5" />
                             <span>Pin Plan</span>
@@ -332,11 +336,11 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                         )}
                       </div>
                     </div>
-                    <div className="inline-flex items-center gap-1 rounded bg-[#10B981]/12 border border-[#10B981]/25 px-1.5 py-px text-[9.5px] font-semibold text-[#6EE7B7]">
+                    <div className="inline-flex items-center gap-1 rounded bg-[#10B981]/12 border border-[#10B981]/25 px-1.5 py-px text-[12px] font-semibold text-[#6EE7B7]">
                       <Sparkles className="h-2.5 w-2.5 shrink-0" />
                       <span className="truncate">{pkg.synergyTag}</span>
                     </div>
-                    <p className="text-[10.5px] leading-snug text-[#94A3B8]">{pkg.rationale}</p>
+                    <p className="text-[12px] leading-snug text-[#94A3B8]">{pkg.rationale}</p>
                     <div className="flex flex-wrap items-center gap-1">
                       {changeEntries.map(([r, ch]) =>
                         canQuickPick && onQuickPick ? (
@@ -344,9 +348,9 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                             key={`${pkg.id}-${r}-${ch}`}
                             type="button"
                             onClick={() => onQuickPick(ch)}
-                            className="tactical-btn inline-flex items-center gap-1 rounded-md border border-white/12 bg-white/[0.06] px-1.5 py-0.5 text-[10.5px] text-white hover:border-[#38BDF8]/60 hover:bg-[#38BDF8]/15 cursor-pointer"
+                            className="tactical-btn inline-flex items-center gap-1 rounded-md border border-white/12 bg-white/[0.06] px-1.5 py-0.5 text-[12px] text-white hover:border-[#38BDF8]/60 hover:bg-[#38BDF8]/15 cursor-pointer"
                           >
-                            <span className="font-mono text-[9px] uppercase text-[#7DD3FC]">
+                            <span className="font-mono text-[12px] uppercase text-[#7DD3FC]">
                               {roleLabel(r, locale)}
                             </span>
                             <span className="font-semibold">{ch}</span>
@@ -354,9 +358,9 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                         ) : (
                           <span
                             key={`${pkg.id}-${r}-${ch}`}
-                            className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-[10.5px] text-white"
+                            className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-[12px] text-white"
                           >
-                            <span className="font-mono text-[9px] uppercase text-[#7DD3FC]">
+                            <span className="font-mono text-[12px] uppercase text-[#7DD3FC]">
                               {roleLabel(r, locale)}
                             </span>
                             <span className="font-semibold">{ch}</span>
@@ -374,7 +378,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
         {/* 1B. 5-AXIS PRO COMP AUDIT BAR (Lane Prio · Frontline · Engage · Range · Scaling) */}
         {!compactBoard && fiveAxis && fiveAxis.ready && (
           <div className="pt-2 border-t border-white/[0.06] space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-semibold uppercase tracking-wide text-[#94A3B8]">
                   {t(locale, "five_axis_title")}
@@ -387,7 +391,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                   <strong className="text-[#34D399]">{fiveAxis.ourAxesWon}</strong>–
                   <strong className="text-[#FB7185]">{fiveAxis.oppAxesWon}</strong>{" "}
                   {shortTeamLabel(oppTeam, ourTeam, "Opp")}
-                  <span className="ml-1 text-[9.5px] text-[#64748B]">(≥0.8 edge)</span>
+                  <span className="ml-1 text-[12px] text-[#64748B]">(≥0.8 edge)</span>
                 </span>
                 <span className="hidden md:inline text-[#64748B]">·</span>
                 <span className="hidden md:inline text-[#94A3B8]">
@@ -399,13 +403,13 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                     <span className="hidden md:inline text-[#64748B]">·</span>
                     <span
                       title="Hard CC & reliable lockdown score (0–10 per side)"
-                      className="inline-flex items-center gap-1 font-mono text-[10.5px] text-[#94A3B8] tabular-nums"
+                      className="inline-flex items-center gap-1 font-mono text-[12px] text-[#94A3B8] tabular-nums"
                     >
                       <span>Hard CC:</span>
                       <strong className={fiveAxis.hardCc.winner === "ours" ? "text-[#34D399]" : "text-[#E2E8F0]"}>
                         {fiveAxis.hardCc.ours.toFixed(1)}
                       </strong>
-                      <span className="text-[#64748B] mx-0.5 text-[9px]">vs</span>
+                      <span className="text-[#64748B] mx-0.5 text-[12px]">vs</span>
                       <strong className={fiveAxis.hardCc.winner === "opp" ? "text-[#FB7185]" : "text-[#94A3B8]"}>
                         {fiveAxis.hardCc.opp.toFixed(1)}
                       </strong>
@@ -417,7 +421,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                 <button
                   type="button"
                   onClick={onCopyDraftReview}
-                  className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-0.5 text-[11px] font-medium text-[#CBD5E1] hover:bg-white/[0.1] hover:text-white cursor-pointer"
+                  className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-0.5 text-[12px] font-medium text-[#CBD5E1] hover:bg-white/[0.1] hover:text-white cursor-pointer"
                 >
                   <ClipboardCopy className="h-3 w-3 text-[#38BDF8]" />
                   <span>{t(locale, "draft_review_copy_btn")}</span>
@@ -437,13 +441,13 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                         : "border-white/[0.07] bg-black/25"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-1 text-[10px]">
+                  <div className="flex items-center justify-between gap-1 text-[12px]">
                     <span className="font-semibold text-[#94A3B8] truncate">{ax.label}</span>
                     <span className="font-mono font-bold text-[#E2E8F0] shrink-0">
                       <span className={ax.winner === "ours" ? "text-[#34D399]" : ""}>
                         {ax.ourScore.toFixed(1)}
                       </span>
-                      <span className="text-[#64748B] mx-1 text-[8.5px]">vs</span>
+                      <span className="text-[#64748B] mx-1 text-[12px]">vs</span>
                       <span className={ax.winner === "opp" ? "text-[#FB7185]" : "text-[#94A3B8]"}>
                         {ax.oppScore.toFixed(1)}
                       </span>
@@ -503,13 +507,13 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                               : "bg-white/[0.025] border-white/[0.06]"
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-1 text-[10px]">
+                        <div className="flex items-center justify-between gap-1 text-[12px]">
                           <span className="font-semibold text-[#94A3B8] truncate">{cmRow.label}</span>
                           <span className="font-mono font-bold tabular-nums shrink-0">
                             <span className={winSide === "ours" ? "text-[#34D399]" : "text-[#E2E8F0]"}>
                               {cmRow.ours.toFixed(1)}
                             </span>
-                            <span className="text-[#64748B] mx-1 text-[8.5px]">vs</span>
+                            <span className="text-[#64748B] mx-1 text-[12px]">vs</span>
                             <span className={winSide === "opp" ? "text-[#FB7185]" : "text-[#94A3B8]"}>
                               {cmRow.opp.toFixed(1)}
                             </span>
@@ -534,7 +538,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                   })}
                 </div>
                 <div
-                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium ${
+                  className={`rounded-lg border px-2.5 py-1 text-[12px] font-medium ${
                     fiveAxis.combatMatrix.diveVsPeelTone === "our"
                       ? "border-[#10B981]/30 bg-[#10B981]/[0.08] text-[#A7F3D0]"
                       : fiveAxis.combatMatrix.diveVsPeelTone === "opp"
@@ -542,7 +546,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                         : "border-white/[0.07] bg-white/[0.02] text-[#CBD5E1]"
                   }`}
                 >
-                  <span className="font-mono text-[9.5px] font-bold uppercase tracking-wider opacity-80 mr-1.5">
+                  <span className="font-mono text-[12px] font-bold uppercase tracking-wider mr-1.5">
                     Engage vs Anti-Dive:
                   </span>
                   {fiveAxis.combatMatrix.diveVsPeelVerdict}
@@ -555,7 +559,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                 {fiveAxis.redFlags.map((rf) => (
                   <span
                     key={`tb-${rf.side}-${rf.label}`}
-                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold ${
+                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[12px] font-semibold ${
                       rf.side === "our"
                         ? "border-amber-400/35 bg-amber-500/14 text-amber-200"
                         : "border-[#38BDF8]/30 bg-[#38BDF8]/10 text-[#BAE6FD]"
@@ -568,7 +572,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                 {(fiveAxis.tacticalAdvisories ?? []).map((adv) => (
                   <span
                     key={`adv-${adv.side}-${adv.kind}-${adv.label}`}
-                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold ${
+                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[12px] font-semibold ${
                       adv.side === "our"
                         ? "border-[#A78BFA]/35 bg-[#A78BFA]/12 text-[#EDE9FE]"
                         : "border-white/15 bg-white/[0.05] text-[#CBD5E1]"
@@ -582,7 +586,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
 
             {/* 1C. BOT-SUP 2v2 & TEAM-SUP SYNERGY COMPARISON */}
             {fiveAxis.synergyAudit && fiveAxis.synergyAudit.ready && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-1.5 border-t border-white/[0.05] text-[11px]">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-1.5 border-t border-white/[0.05] text-[12px]">
                 {[
                   {
                     side: "ours" as const,
@@ -619,7 +623,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                         {syn.score.toFixed(1)}/10
                       </span>
                     </div>
-                    <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
                       {syn.botSupLabel && (
                         <span
                           className={`rounded px-1.5 py-0.5 border ${
@@ -676,10 +680,11 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
           </div>
         )}
       </div>
+      )}
 
       {/* 2. BOT 2v2 LANE READ + 5-LANE 1v1 MATCHUP & PRIO STRIP (stays visible even when Win-Condition header is Compact!) */}
       <div className="px-4 py-3 sm:px-5 space-y-3">
-        {bot2v2Read && (() => {
+        {!lanesOnly && bot2v2Read && (() => {
           const badgeToneCls =
             bot2v2Read.prioOwner === "ours"
               ? "border-[#10B981]/40 bg-[#10B981]/16 text-[#6EE7B7]"
@@ -714,7 +719,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                   ) : (
                     <span
                       title="Open Bot Carry slot"
-                      className="flex h-6 px-1 items-center justify-center rounded-md border border-dashed border-white/15 bg-white/[0.04] font-mono text-[8.5px] text-[#64748B]"
+                      className="flex h-6 px-1 items-center justify-center rounded-md border border-dashed border-white/15 bg-white/[0.04] font-mono text-[12px] text-[#64748B]"
                     >
                       ?ADC
                     </span>
@@ -729,7 +734,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                   ) : (
                     <span
                       title="Open Support slot"
-                      className="flex h-6 px-1 items-center justify-center rounded-md border border-dashed border-white/15 bg-white/[0.04] font-mono text-[8.5px] text-[#64748B]"
+                      className="flex h-6 px-1 items-center justify-center rounded-md border border-dashed border-white/15 bg-white/[0.04] font-mono text-[12px] text-[#64748B]"
                     >
                       ?SUP
                     </span>
@@ -737,7 +742,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                 </div>
                 <div className="min-w-0">
                   <span className="font-semibold text-white">{pairNames}</span>{" "}
-                  <span className={`font-mono text-[10.5px] font-semibold ${accent}`}>
+                  <span className={`font-mono text-[12px] font-semibold ${accent}`}>
                     ({style})
                   </span>
                 </div>
@@ -749,19 +754,19 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
             <div className="rounded-2xl border border-[#38BDF8]/25 bg-[#38BDF8]/[0.05] px-3.5 py-2.5 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1 rounded-md border border-[#38BDF8]/35 bg-[#38BDF8]/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#7DD3FC]">
+                  <span className="inline-flex items-center gap-1 rounded-md border border-[#38BDF8]/35 bg-[#38BDF8]/15 px-2 py-0.5 font-mono text-[12px] font-bold uppercase tracking-wider text-[#7DD3FC]">
                     <Swords className="h-3 w-3" />
                     <span>Bot 2v2 Lane Read</span>
                   </span>
                   <span
-                    className={`rounded-full border px-2.5 py-0.5 font-mono text-[10.5px] font-bold ${badgeToneCls}`}
+                    className={`rounded-full border px-2.5 py-0.5 font-mono text-[12px] font-bold ${badgeToneCls}`}
                   >
                     {bot2v2Read.verdictBadge}
                   </span>
                 </div>
 
                 {(bot2v2Read.ourPairSynergy || bot2v2Read.oppPairSynergy) && (
-                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] tabular-nums">
+                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-[12px] tabular-nums">
                     {bot2v2Read.ourPairSynergy && (
                       <span className="rounded-md border border-[#10B981]/35 bg-[#10B981]/14 px-2 py-0.5 font-semibold text-[#6EE7B7]">
                         Our Pro Duo {bot2v2Read.ourPairSynergy.lift.toFixed(1)}× (
@@ -792,7 +797,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
 
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px]">
                 {renderDuoSide(bot2v2Read.ourBot, bot2v2Read.ourSup, bot2v2Read.ourStyle, "our")}
-                <span className="font-mono text-[10.5px] font-bold uppercase text-[#64748B]">
+                <span className="font-mono text-[12px] font-bold uppercase text-[#64748B]">
                   vs
                 </span>
                 {renderDuoSide(bot2v2Read.oppBot, bot2v2Read.oppSup, bot2v2Read.oppStyle, "opp")}
@@ -805,7 +810,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
           );
         })()}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#94A3B8]">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#94A3B8]">
           <span className="inline-flex items-center gap-1.5 font-semibold text-[#E2E8F0]">
             <Swords className="h-3.5 w-3.5 text-[#38BDF8]" />
             <span>Lane Matchups, River Prio &amp; Dive Read (Live Board)</span>
@@ -815,12 +820,22 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
               ? "Click any lane for pro GD@14m & 3:30/6:00 prio · click a pick's role tag to test Flex swaps"
               : t(locale, "lane_strip_hint")}
           </span>
+          {lanesOnly && hasManualFlexOverrides && (
+            <button
+              type="button"
+              onClick={onResetFlexOverrides}
+              className="tactical-btn inline-flex items-center gap-1 rounded-full border border-[#A78BFA]/40 bg-[#A78BFA]/15 px-2.5 py-0.5 text-[12px] font-semibold text-[#DDD6FE] hover:bg-[#A78BFA]/25 cursor-pointer"
+            >
+              <RotateCcw className="h-3 w-3" />
+              <span>{t(locale, "flex_reset_btn")}</span>
+            </button>
+          )}
         </div>
 
         {/* Clickable 4-Zone Cross-Lane Map, Objective & Dive Gameplan Strip */}
         {crossLanePressure.ready && (
           <div className="space-y-2">
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2 text-[11px]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2 text-[12px]">
               {crossLanePressure.zones.map((item) => {
                 const isZoneOpen = selectedZoneKey === item.key;
                 const toneCls = isZoneOpen
@@ -847,10 +862,10 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                     className={`tactical-btn flex flex-col gap-1 rounded-xl border px-3 py-2 text-left cursor-pointer transition-colors ${toneCls}`}
                   >
                     <div className="flex items-center justify-between gap-1.5">
-                      <span className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#94A3B8] truncate">
+                      <span className="font-mono text-[12px] font-bold uppercase tracking-wider text-[#94A3B8] truncate">
                         {item.title}
                       </span>
-                      <span className="inline-flex items-center gap-0.5 font-mono text-[9px] text-[#94A3B8] shrink-0">
+                      <span className="inline-flex items-center gap-0.5 font-mono text-[12px] text-[#94A3B8] shrink-0">
                         <span>{isZoneOpen ? "Hide" : "Inspect"}</span>
                         <ChevronDown
                           className={`h-2.5 w-2.5 transition-transform ${
@@ -865,7 +880,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                       </span>
                       {item.diveTag && (
                         <span
-                          className={`shrink-0 rounded-md border px-1.5 py-px font-mono text-[9px] font-bold ${
+                          className={`shrink-0 rounded-md border px-1.5 py-px font-mono text-[12px] font-bold ${
                             item.diveTag.tone === "our"
                               ? "border-[#38BDF8]/40 bg-[#38BDF8]/16 text-[#7DD3FC]"
                               : "border-amber-400/40 bg-amber-500/16 text-amber-200"
@@ -875,7 +890,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                         </span>
                       )}
                     </div>
-                    <div className="truncate font-mono text-[9.5px] text-[#94A3B8]">
+                    <div className="truncate font-mono text-[12px] text-[#94A3B8]">
                       {item.detail}
                     </div>
                   </button>
@@ -891,18 +906,18 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded-md bg-[#38BDF8]/20 px-2 py-0.5 font-mono text-[10.5px] font-bold uppercase text-[#7DD3FC]">
+                    <span className="rounded-md bg-[#38BDF8]/20 px-2 py-0.5 font-mono text-[12px] font-bold uppercase text-[#7DD3FC]">
                       {activeZone.title}
                     </span>
                     <span className="font-display text-[14px] font-bold text-white">
                       {activeZone.badge}
                     </span>
-                    <span className="rounded-full bg-white/[0.07] px-2 py-0.5 font-mono text-[10px] text-[#CBD5E1]">
+                    <span className="rounded-full bg-white/[0.07] px-2 py-0.5 font-mono text-[12px] text-[#CBD5E1]">
                       {activeZone.timing}
                     </span>
                     {activeZone.diveTag && (
                       <span
-                        className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                        className={`rounded-md border px-1.5 py-0.5 font-mono text-[12px] font-bold ${
                           activeZone.diveTag.tone === "our"
                             ? "border-[#38BDF8]/40 bg-[#38BDF8]/16 text-[#7DD3FC]"
                             : "border-amber-400/40 bg-amber-500/16 text-amber-200"
@@ -934,20 +949,20 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                             : "border-white/[0.08] bg-white/[0.03]"
                       }`}
                     >
-                      <div className="text-[10px] font-semibold text-[#94A3B8]">{m.label}</div>
-                      <div className="flex items-center justify-between gap-2 font-mono text-[11.5px] font-bold">
+                      <div className="text-[12px] font-semibold text-[#94A3B8]">{m.label}</div>
+                      <div className="flex items-center justify-between gap-2 font-mono text-[12px] font-bold">
                         <span className={`${ourAccentText} truncate`}>{m.ours}</span>
-                        <span className="text-[9.5px] font-sans font-normal text-[#64748B]">vs</span>
+                        <span className="text-[12px] font-sans font-normal text-[#64748B]">vs</span>
                         <span className={`${oppAccentText} truncate text-right`}>{m.opp}</span>
                       </div>
                     </div>
                   ))}
                 </div>
 
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl bg-black/35 border border-white/[0.06] px-3 py-2 text-[11.5px]">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl bg-black/35 border border-white/[0.06] px-3 py-2 text-[12px]">
                   <p className="text-[#E2E8F0] leading-snug">{activeZone.actionPlan}</p>
                   {activeZone.teamTendency && (
-                    <span className="shrink-0 font-mono text-[10px] text-[#7DD3FC]">
+                    <span className="shrink-0 font-mono text-[12px] text-[#7DD3FC]">
                       {activeZone.teamTendency}
                     </span>
                   )}
@@ -985,12 +1000,12 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                 }`}
               >
                 <div className="flex items-center justify-between gap-1">
-                  <span className="inline-flex items-center gap-1 font-mono text-[10.5px] font-bold uppercase tracking-wider text-[#94A3B8]">
+                  <span className="inline-flex items-center gap-1 font-mono text-[12px] font-bold uppercase tracking-wider text-[#94A3B8]">
                     <span>{roleLabel(lane.role, locale)}</span>
                     {(lane.ourManualLock || lane.oppManualLock) && (
                       <span
                         title="Manual lane swap — click Reset Flex to restore automatic role assignment"
-                        className="rounded bg-[#A78BFA]/25 px-1 text-[9px] text-[#DDD6FE]"
+                        className="rounded bg-[#A78BFA]/25 px-1 text-[12px] text-[#DDD6FE]"
                       >
                         SWAPPED
                       </span>
@@ -1005,7 +1020,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                             ? "Elo-adjusted pro win-rate edge (percentage points)"
                             : undefined
                       }
-                      className={`rounded-md border px-1.5 py-0.5 font-mono text-[9.5px] font-semibold tabular-nums ${badgeCls}`}
+                      className={`rounded-md border px-1.5 py-0.5 font-mono text-[12px] font-semibold tabular-nums ${badgeCls}`}
                     >
                       {lane.verdictBadge.endsWith("pp") ? (
                         <>
@@ -1030,7 +1045,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                         className="!h-5 !w-5 shrink-0"
                       />
                     ) : (
-                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-white/[0.05] font-mono text-[9.5px] text-[#64748B]">
+                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-white/[0.05] font-mono text-[12px] text-[#64748B]">
                         ?
                       </span>
                     )}
@@ -1049,7 +1064,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                         className="!h-5 !w-5 shrink-0"
                       />
                     ) : (
-                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-white/[0.05] font-mono text-[9.5px] text-[#64748B]">
+                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-white/[0.05] font-mono text-[12px] text-[#64748B]">
                         ?
                       </span>
                     )}
@@ -1062,7 +1077,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                 {lane.crossLaneTag && (
                   <div className="pt-0.5">
                     <span
-                      className={`inline-flex items-center rounded-md border px-1.5 py-px font-mono text-[9px] font-bold ${
+                      className={`inline-flex items-center rounded-md border px-1.5 py-px font-mono text-[12px] font-bold ${
                         lane.crossLaneTag.tone === "our"
                           ? "border-[#38BDF8]/35 bg-[#38BDF8]/12 text-[#7DD3FC]"
                           : "border-amber-400/35 bg-amber-500/14 text-amber-200"
@@ -1082,7 +1097,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
           <div className="rounded-2xl border border-[#38BDF8]/30 bg-[#070E1B]/95 p-4 space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2 min-w-0">
-                <span className="rounded-md bg-[#38BDF8]/20 px-2 py-0.5 font-mono text-[11px] font-bold uppercase text-[#7DD3FC]">
+                <span className="rounded-md bg-[#38BDF8]/20 px-2 py-0.5 font-mono text-[12px] font-bold uppercase text-[#7DD3FC]">
                   {roleLabel(activeLane.role, locale)} 1v1
                 </span>
                 <span className="font-display text-[15px] font-bold text-white">
@@ -1090,7 +1105,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                   {activeLane.oppChamp ?? "?"}
                 </span>
                 {activeLane.directPro && activeLane.directPro.games >= 1 && (
-                  <span className="rounded-full bg-white/[0.07] px-2 py-0.5 font-mono text-[10.5px] text-[#CBD5E1]">
+                  <span className="rounded-full bg-white/[0.07] px-2 py-0.5 font-mono text-[12px] text-[#CBD5E1]">
                     {activeLane.directPro.games} pro games
                   </span>
                 )}
@@ -1124,7 +1139,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                       />
                     )}
                     <div className="min-w-0">
-                      <div className={`text-[10px] font-semibold uppercase ${ourAccentText}`}>
+                      <div className={`text-[12px] font-semibold uppercase ${ourAccentText}`}>
                         {ourTeam.team_name} · {activeLane.ourPool?.playerName ?? roleLabel(activeLane.role, locale)}
                       </div>
                       <div className="truncate font-broadcast text-[20px] font-bold uppercase text-white leading-tight">
@@ -1136,7 +1151,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                     <button
                       type="button"
                       onClick={() => onCycleFlexRole("our", activeLane.ourChamp!)}
-                      className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-[#A78BFA]/40 bg-[#A78BFA]/15 px-2 py-1 text-[10.5px] font-semibold text-[#DDD6FE] hover:bg-[#A78BFA]/28 cursor-pointer shrink-0"
+                      className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-[#A78BFA]/40 bg-[#A78BFA]/15 px-2 py-1 text-[12px] font-semibold text-[#DDD6FE] hover:bg-[#A78BFA]/28 cursor-pointer shrink-0"
                     >
                       <ArrowLeftRight className="h-3 w-3" />
                       <span>Flex</span>
@@ -1145,7 +1160,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                 </div>
 
                 {activeLane.ourPool && (
-                  <div className="space-y-1 text-[11.5px] text-[#CBD5E1] tabular-nums">
+                  <div className="space-y-1 text-[12px] text-[#CBD5E1] tabular-nums">
                     <div className="flex flex-wrap items-center gap-2">
                       <span>
                         {activeLane.ourPool.games > 0
@@ -1163,14 +1178,14 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                         </span>
                       )}
                       {activeLane.ourPool.hotStreak && (
-                        <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                        <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-[12px] font-semibold text-amber-200">
                           <Flame className="h-2.5 w-2.5" />
                           {t(locale, "hot_form")}
                         </span>
                       )}
                     </div>
                     {activeLane.ourPool.games > 0 && (
-                      <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10.5px] text-[#94A3B8]">
+                      <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[12px] text-[#94A3B8]">
                         <span>
                           {activeLane.ourPool.avgKda !== null
                             ? `KDA ${activeLane.ourPool.avgKda.toFixed(2)}`
@@ -1206,7 +1221,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                 )}
 
                 {activeLane.ourChamp && (
-                  <div className="flex items-center justify-between pt-1 border-t border-white/[0.06] text-[11px] text-[#94A3B8]">
+                  <div className="flex items-center justify-between pt-1 border-t border-white/[0.06] text-[12px] text-[#94A3B8]">
                     <span className="inline-flex items-center gap-1.5">
                       <span>Early Prio</span>
                       <PipMeter value={activeLane.ourEarlyPrio} tone={ourPipTone} />
@@ -1224,11 +1239,11 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                 {activeLane.ourChamp && activeLane.oppChamp ? (
                   <>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10.5px] font-bold uppercase tracking-wide text-[#94A3B8]">
+                      <span className="text-[12px] font-bold uppercase tracking-wide text-[#94A3B8]">
                         GRID Pro H2H
                       </span>
                       {activeLane.directPro && activeLane.directPro.games >= 1 ? (
-                        <div className="flex items-center gap-2 font-mono text-[11.5px] tabular-nums">
+                        <div className="flex items-center gap-2 font-mono text-[12px] tabular-nums">
                           {activeLane.directPro.avgGd14 !== null && (
                             <span
                               title="Average gold difference at 14:00 (standard laning-phase benchmark) in official pro H2H games"
@@ -1255,13 +1270,13 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                           </span>
                         </div>
                       ) : (
-                        <span className="text-[10.5px] text-[#94A3B8]">No direct sample</span>
+                        <span className="text-[12px] text-[#94A3B8]">No direct sample</span>
                       )}
                     </div>
                     <p className="text-[12px] leading-snug text-[#E2E8F0]">
                       {activeLane.summaryLine}
                     </p>
-                    <p className="rounded-lg bg-black/35 px-2.5 py-1.5 text-[11.5px] leading-snug text-[#7DD3FC]">
+                    <p className="rounded-lg bg-black/35 px-2.5 py-1.5 text-[12px] leading-snug text-[#7DD3FC]">
                       {activeLane.objectiveNote}
                     </p>
                   </>
@@ -1290,7 +1305,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                       />
                     )}
                     <div className="min-w-0">
-                      <div className={`text-[10px] font-semibold uppercase ${oppAccentText}`}>
+                      <div className={`text-[12px] font-semibold uppercase ${oppAccentText}`}>
                         {oppTeam.team_name} · {activeLane.oppPool?.playerName ?? roleLabel(activeLane.role, locale)}
                       </div>
                       <div className="truncate font-broadcast text-[20px] font-bold uppercase text-white leading-tight">
@@ -1302,7 +1317,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                     <button
                       type="button"
                       onClick={() => onCycleFlexRole("opp", activeLane.oppChamp!)}
-                      className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-[#A78BFA]/40 bg-[#A78BFA]/15 px-2 py-1 text-[10.5px] font-semibold text-[#DDD6FE] hover:bg-[#A78BFA]/28 cursor-pointer shrink-0"
+                      className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-[#A78BFA]/40 bg-[#A78BFA]/15 px-2 py-1 text-[12px] font-semibold text-[#DDD6FE] hover:bg-[#A78BFA]/28 cursor-pointer shrink-0"
                     >
                       <ArrowLeftRight className="h-3 w-3" />
                       <span>Flex</span>
@@ -1311,7 +1326,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                 </div>
 
                 {activeLane.oppPool && (
-                  <div className="space-y-1 text-[11.5px] text-[#CBD5E1] tabular-nums">
+                  <div className="space-y-1 text-[12px] text-[#CBD5E1] tabular-nums">
                     <div className="flex flex-wrap items-center gap-2">
                       <span>
                         {activeLane.oppPool.games > 0
@@ -1329,14 +1344,14 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                         </span>
                       )}
                       {activeLane.oppPool.hotStreak && (
-                        <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                        <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-[12px] font-semibold text-amber-200">
                           <Flame className="h-2.5 w-2.5" />
                           {t(locale, "hot_form")}
                         </span>
                       )}
                     </div>
                     {activeLane.oppPool.games > 0 && (
-                      <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10.5px] text-[#94A3B8]">
+                      <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[12px] text-[#94A3B8]">
                         <span>
                           {activeLane.oppPool.avgKda !== null
                             ? `KDA ${activeLane.oppPool.avgKda.toFixed(2)}`
@@ -1372,7 +1387,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                 )}
 
                 {activeLane.oppChamp && (
-                  <div className="flex items-center justify-between pt-1 border-t border-white/[0.06] text-[11px] text-[#94A3B8]">
+                  <div className="flex items-center justify-between pt-1 border-t border-white/[0.06] text-[12px] text-[#94A3B8]">
                     <span className="inline-flex items-center gap-1.5">
                       <span>Early Prio</span>
                       <PipMeter value={activeLane.oppEarlyPrio} tone={oppPipTone} />

@@ -17,6 +17,7 @@ import {
   shortTeamLabel,
   type DraftBranchId,
   type DraftBranchSnapshot,
+  formatWinPct,
 } from "@/lib/pro-coach";
 import { t } from "@/lib/i18n";
 import type {
@@ -189,11 +190,11 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
             <h2 className="font-display text-[14.5px] font-bold text-white">
               {t(locale, "branches_title")}
             </h2>
-            <span className="rounded-full bg-[#38BDF8]/15 border border-[#38BDF8]/30 px-2 py-0.5 font-mono text-[10px] font-bold text-[#7DD3FC] tabular-nums">
+            <span className="rounded-full bg-[#38BDF8]/15 border border-[#38BDF8]/30 px-2 py-0.5 font-mono text-[12px] font-bold text-[#7DD3FC] tabular-nums">
               {savedIds.length}/3
             </span>
           </div>
-          <p className="text-[11.5px] text-[#94A3B8]">{t(locale, "branches_sub")}</p>
+          <p className="text-[12px] text-[#94A3B8]">{t(locale, "branches_sub")}</p>
         </div>
         <button
           type="button"
@@ -221,7 +222,7 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
             >
               <div className="flex items-center gap-1.5">
                 <span
-                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg font-mono text-[11px] font-bold ${
+                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg font-mono text-[12px] font-bold ${
                     snap
                       ? "bg-[#38BDF8]/22 text-[#7DD3FC] border border-[#38BDF8]/40"
                       : "bg-white/[0.07] text-[#94A3B8]"
@@ -243,7 +244,7 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
                   maxLength={32}
                   aria-label={`Branch ${id} scenario label`}
                   placeholder={placeholders[id]}
-                  className="min-w-0 flex-1 rounded-lg border border-white/[0.08] bg-black/35 px-2 py-1 text-[11.5px] font-medium text-white placeholder:text-[#64748B] focus:border-[#38BDF8] focus:outline-none"
+                  className="min-w-0 flex-1 rounded-lg border border-white/[0.08] bg-black/35 px-2 py-1 text-[12px] font-medium text-white placeholder:text-[#64748B] focus:border-[#38BDF8] focus:outline-none"
                 />
                 {snap && (
                   <button
@@ -259,7 +260,7 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
 
               {snap ? (
                 <>
-                  <div className="flex flex-wrap items-center justify-between gap-1.5 font-mono text-[10.5px] tabular-nums">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 font-mono text-[12px] tabular-nums">
                     <div className="flex items-center gap-1.5">
                       <span className="rounded bg-white/[0.08] px-1.5 py-0.5 text-white font-semibold">
                         {snap.filledCount}/20
@@ -273,12 +274,12 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
                       </span>
                     </div>
                     <span className="font-semibold text-[#34D399]">
-                      {(snap.projectedProb * 100).toFixed(1)}%
+                      {formatWinPct(snap.projectedProb).our}
                     </span>
                   </div>
 
                   {/* Mini Pick Avatars */}
-                  <div className="flex items-center justify-between gap-2 text-[10px]">
+                  <div className="flex items-center justify-between gap-2 text-[12px]">
                     <div className="flex items-center gap-1 min-w-0">
                       <span className="font-mono text-[#7DD3FC] shrink-0">{ourShort}</span>
                       {snap.ourPicks.length > 0 ? (
@@ -321,7 +322,7 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
                     <button
                       type="button"
                       onClick={() => onLoadBranch(id)}
-                      className="tactical-btn flex-1 inline-flex items-center justify-center gap-1 rounded-xl bg-[#1D4ED8] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#1E40AF] cursor-pointer"
+                      className="tactical-btn flex-1 inline-flex items-center justify-center gap-1 rounded-xl bg-[#1D4ED8] px-2.5 py-1.5 text-[12px] font-bold text-white hover:bg-[#1E40AF] cursor-pointer"
                     >
                       <RotateCcw className="h-3 w-3" />
                       <span>Load Board</span>
@@ -329,7 +330,7 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
                     <button
                       type="button"
                       onClick={() => onSaveBranch(id)}
-                      className="tactical-btn inline-flex items-center justify-center gap-1 rounded-xl border border-white/12 bg-white/[0.05] px-2.5 py-1.5 text-[11px] font-medium text-[#CBD5E1] hover:bg-white/[0.12] hover:text-white cursor-pointer"
+                      className="tactical-btn inline-flex items-center justify-center gap-1 rounded-xl border border-white/12 bg-white/[0.05] px-2.5 py-1.5 text-[12px] font-medium text-[#CBD5E1] hover:bg-white/[0.12] hover:text-white cursor-pointer"
                     >
                       <BookmarkPlus className="h-3 w-3 text-[#38BDF8]" />
                       <span>Update</span>
@@ -340,7 +341,7 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
                 <button
                   type="button"
                   onClick={() => onSaveBranch(id)}
-                  className="tactical-btn flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-white/18 bg-white/[0.03] px-3 py-3 text-[11.5px] font-semibold text-[#CBD5E1] hover:border-[#38BDF8]/50 hover:bg-[#38BDF8]/10 hover:text-white cursor-pointer"
+                  className="tactical-btn flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-white/18 bg-white/[0.03] px-3 py-3 text-[12px] font-semibold text-[#CBD5E1] hover:border-[#38BDF8]/50 hover:bg-[#38BDF8]/10 hover:text-white cursor-pointer"
                 >
                   <BookmarkPlus className="h-3.5 w-3.5 text-[#38BDF8]" />
                   <span>Save Current Board to Branch {id}</span>
@@ -355,7 +356,7 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
       {savedIds.length >= 1 && comparison && leftData && rightData && (
         <div className="rounded-2xl border border-white/[0.09] bg-black/35 p-3.5 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
               <span className="inline-flex items-center gap-1 font-semibold text-[#7DD3FC]">
                 <GitCompare className="h-3.5 w-3.5" />
                 <span>Compare:</span>
@@ -373,7 +374,7 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
                       type="button"
                       aria-pressed={active}
                       onClick={() => onChangeCompareLeft(ch.key)}
-                      className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold cursor-pointer ${
+                      className={`rounded-full px-2 py-0.5 text-[12px] font-semibold cursor-pointer ${
                         active ? "bg-[#38BDF8] text-[#05070B]" : "text-[#94A3B8] hover:text-white"
                       }`}
                     >
@@ -397,7 +398,7 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
                       aria-pressed={active}
                       disabled={ch.key === effectiveLeftKey}
                       onClick={() => onChangeCompareRight(ch.key)}
-                      className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${
+                      className={`rounded-full px-2 py-0.5 text-[12px] font-semibold cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${
                         active ? "bg-white text-[#05070B]" : "text-[#94A3B8] hover:text-white"
                       }`}
                     >
@@ -408,7 +409,7 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[12px] tabular-nums">
               <span
                 title={`5-Axis Comp Edge: ${leftData.ourAxesWon}–${leftData.oppAxesWon} → ${rightData.ourAxesWon}–${rightData.oppAxesWon}`}
                 className={`rounded-md border px-2.5 py-0.5 font-bold ${
@@ -423,7 +424,7 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
                 {comparison.axisNetDelta > 0
                   ? `+${comparison.axisNetDelta}`
                   : comparison.axisNetDelta}
-                <span className="ml-1.5 text-[10px] font-medium opacity-80">
+                <span className="ml-1.5 text-[12px] font-medium">
                   ({leftData.ourAxesWon}–{leftData.oppAxesWon} → {rightData.ourAxesWon}–
                   {rightData.oppAxesWon})
                 </span>
@@ -448,7 +449,7 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
             comparison.ourPicksOnlyB.length > 0 ||
             comparison.oppPicksOnlyA.length > 0 ||
             comparison.oppPicksOnlyB.length > 0) && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] pt-1 border-t border-white/[0.07]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12px] pt-1 border-t border-white/[0.07]">
               <div className="space-y-1">
                 <div className="font-semibold text-[#7DD3FC]">
                   {leftData.name} ({leftData.filledCount}/20 ·{" "}

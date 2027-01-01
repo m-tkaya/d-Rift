@@ -728,8 +728,8 @@ export function PlayerIntelligenceView({
     const visiblePool = isExpanded ? pl.pool : pl.pool.slice(0, 12);
     return (
     <div className="overflow-x-auto max-w-full">
-      <table className="w-full text-left font-mono text-[11px] tabular-nums">
-        <thead className="border-b border-white/10 text-[9.5px] uppercase text-[#8E8E99]">
+      <table className="w-full text-left font-mono text-[12px] tabular-nums">
+        <thead className="border-b border-white/10 text-[12px] uppercase text-[#8E8E99]">
           <tr>
             <th className="py-2 pr-2">Champion</th>
             <th className="py-2 px-1.5">W–L</th>
@@ -808,7 +808,7 @@ export function PlayerIntelligenceView({
                       role: pl.role,
                     })
                   }
-                  className="tactical-btn inline-flex items-center gap-1 rounded-full border border-[#38BDF8]/30 bg-[#38BDF8]/12 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#7DD3FC] hover:bg-[#38BDF8]/25 cursor-pointer"
+                  className="tactical-btn inline-flex items-center gap-1 rounded-full border border-[#38BDF8]/30 bg-[#38BDF8]/12 px-2.5 py-0.5 font-mono text-[12px] font-semibold text-[#7DD3FC] hover:bg-[#38BDF8]/25 cursor-pointer"
                 >
                   <Film className="h-3 w-3" />
                   {pe.games} {pe.games === 1 ? "game" : "games"}
@@ -825,7 +825,7 @@ export function PlayerIntelligenceView({
             onClick={() =>
               setExpandedPools((prev) => ({ ...prev, [poolKey]: !prev[poolKey] }))
             }
-            className="tactical-btn rounded-lg border border-white/10 bg-white/[0.03] px-3 py-1 font-mono text-[10.5px] text-[#7DD3FC] hover:border-[#38BDF8]/40 hover:bg-white/[0.07] cursor-pointer"
+            className="tactical-btn rounded-lg border border-white/10 bg-white/[0.03] px-3 py-1 font-mono text-[12px] text-[#7DD3FC] hover:border-[#38BDF8]/40 hover:bg-white/[0.07] cursor-pointer"
           >
             {isExpanded
               ? "Show top 12"
@@ -904,7 +904,7 @@ export function PlayerIntelligenceView({
                       : ""
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wider">
+                  <div className="flex items-center justify-between gap-2 text-[12px] font-semibold uppercase tracking-wider">
                     <span
                       className={`whitespace-nowrap ${
                         isAct ? "text-[#7DD3FC]" : "text-[#94A3B8]"
@@ -935,7 +935,7 @@ export function PlayerIntelligenceView({
                       </span>
                       <span
                         title="KDA · 3+ game comfort pool"
-                        className="font-mono text-[10.5px] text-[#94A3B8] whitespace-nowrap shrink-0 tabular-nums"
+                        className="font-mono text-[12px] text-[#94A3B8] whitespace-nowrap shrink-0 tabular-nums"
                       >
                         {hasPlayerData(pA) ? `${pA.avg_kda?.toFixed(1) ?? "—"} KDA · ${pA.comfort_count_ge3} pool` : "no data"}
                       </span>
@@ -953,7 +953,7 @@ export function PlayerIntelligenceView({
                       </span>
                       <span
                         title="KDA · 3+ game comfort pool"
-                        className="font-mono text-[10.5px] text-[#94A3B8] whitespace-nowrap shrink-0 tabular-nums"
+                        className="font-mono text-[12px] text-[#94A3B8] whitespace-nowrap shrink-0 tabular-nums"
                       >
                         {hasPlayerData(pB) ? `${pB.avg_kda?.toFixed(1) ?? "—"} KDA · ${pB.comfort_count_ge3} pool` : "no data"}
                       </span>
@@ -1010,7 +1010,7 @@ export function PlayerIntelligenceView({
                   <div className="font-broadcast text-[30px] sm:text-[46px] font-extrabold uppercase tracking-tight text-white leading-[0.92] truncate">
                     {ourPl.player_name}
                   </div>
-                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[11.5px] sm:text-[12px] text-[#CBD5E1] tabular-nums">
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[12px] text-[#CBD5E1] tabular-nums">
                     <span>{ourPl.games} {ourPl.games === 1 ? "game" : "games"}</span>
                     <span className="text-[#34D399] font-semibold">
                       {Math.round(ourPl.win_rate * 100)}% WR
@@ -1023,7 +1023,7 @@ export function PlayerIntelligenceView({
 
               {/* Center VS + Swap Control */}
               <div className="flex flex-row md:flex-col items-center justify-center gap-2">
-                <span className="bento-glass rounded-full px-3.5 py-1 font-mono text-[11px] font-bold uppercase tracking-widest text-white">
+                <span className="bento-glass rounded-full px-3.5 py-1 font-mono text-[12px] font-bold uppercase tracking-widest text-white">
                   {roleLabel(selectedRole, locale)}
                 </span>
                 <button
@@ -1049,7 +1049,7 @@ export function PlayerIntelligenceView({
                   <div className="font-broadcast text-[30px] sm:text-[46px] font-extrabold uppercase tracking-tight text-white leading-[0.92] truncate">
                     {oppPl.player_name}
                   </div>
-                  <div className="flex flex-wrap items-center justify-end gap-x-2.5 gap-y-0.5 font-mono text-[11.5px] sm:text-[12px] text-[#CBD5E1] tabular-nums">
+                  <div className="flex flex-wrap items-center justify-end gap-x-2.5 gap-y-0.5 font-mono text-[12px] text-[#CBD5E1] tabular-nums">
                     <span>KDA {oppPl.avg_kda?.toFixed(2) ?? "—"}</span>
                     <span>GD@14m {fmtVal(oppPl.avg_gd14, "g", true)}</span>
                     <span className="text-[#34D399] font-semibold">
@@ -1085,7 +1085,7 @@ export function PlayerIntelligenceView({
                     margin={{ top: 10, right: 32, bottom: 10, left: 32 }}
                   >
                     <PolarGrid stroke="rgba(255,255,255,0.11)" />
-                    <PolarAngleAxis dataKey="axis" tick={{ fill: "#D4D4D8", fontSize: 10.5 }} />
+                    <PolarAngleAxis dataKey="axis" tick={{ fill: "#D4D4D8", fontSize: 12 }} />
                     <PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} />
                     <Tooltip
                       content={({ active, payload }) => {
@@ -1098,7 +1098,7 @@ export function PlayerIntelligenceView({
                         };
                         if (!row) return null;
                         return (
-                          <div className="obsidian-stage rounded-lg border border-white/15 bg-[#0D0D14]/95 px-3 py-2 font-mono text-[11px] shadow-xl space-y-1">
+                          <div className="obsidian-stage rounded-lg border border-white/15 bg-[#0D0D14]/95 px-3 py-2 font-mono text-[12px] shadow-xl space-y-1">
                             <div className="font-semibold text-[#F6F5F1]">{row.axis}</div>
                             <div className="text-[#38BDF8]">
                               {ourPl.player_name}: <strong>{row.ourRaw}</strong>
@@ -1161,12 +1161,12 @@ export function PlayerIntelligenceView({
               <SectionHeading
                 title="Exact Laning, Economy & Combat Metrics"
                 right={
-                  <span className="font-mono text-[10.5px] text-[#8E8E99]">
+                  <span className="font-mono text-[12px] text-[#8E8E99]">
                     {ourPl.games} vs {oppPl.games} games
                   </span>
                 }
               />
-              <div className="divide-y divide-white/[0.05] font-mono text-[11.5px] sm:text-[12px] tabular-nums">
+              <div className="divide-y divide-white/[0.05] font-mono text-[12px] tabular-nums">
                 {statRows.map((row) => {
                   const ourLeads =
                     !row.skipCompare &&
@@ -1203,7 +1203,7 @@ export function PlayerIntelligenceView({
                       </div>
                       <div
                         title={row.tooltip}
-                        className={`text-center font-sans text-[11.5px] sm:text-[12px] text-[#8E8E99] break-words ${
+                        className={`text-center font-sans text-[12px] text-[#8E8E99] break-words ${
                           row.tooltip ? "cursor-help" : ""
                         }`}
                       >
@@ -1215,7 +1215,7 @@ export function PlayerIntelligenceView({
                           row.label
                         )}
                         {baseLabel && (
-                          <span className="ml-1 font-mono text-[10px] text-[#52525B]">
+                          <span className="ml-1 font-mono text-[12px] text-[#52525B]">
                             ({baseLabel})
                           </span>
                         )}
@@ -1258,12 +1258,12 @@ export function PlayerIntelligenceView({
                         <div className="truncate font-display text-[17px] font-semibold uppercase text-[#F6F5F1]">
                           {champion}
                         </div>
-                        <div className="font-mono text-[10px] text-[#38BDF8]">
+                        <div className="font-mono text-[12px] text-[#38BDF8]">
                           {ourEntry.games + oppEntry.games} combined games
                         </div>
                       </div>
                     </div>
-                    <div className="flex flex-wrap items-center justify-between gap-1.5 font-mono text-[10.5px] tabular-nums border-t border-white/[0.06] pt-2">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 font-mono text-[12px] tabular-nums border-t border-white/[0.06] pt-2">
                       <span className="text-[#38BDF8]">
                         {ourPl.player_name}: {ourEntry.wins}–{ourEntry.games - ourEntry.wins} (
                         {Math.round(ourEntry.raw_wr * 100)}%)
@@ -1310,7 +1310,7 @@ export function PlayerIntelligenceView({
                   key={rf}
                   type="button"
                   onClick={() => setDirRole(rf)}
-                  className={`rounded-lg border px-2.5 py-1 font-mono text-[10.5px] uppercase cursor-pointer ${
+                  className={`rounded-lg border px-2.5 py-1 font-mono text-[12px] uppercase cursor-pointer ${
                     dirRole === rf
                       ? "border-[#38BDF8]/50 bg-[#38BDF8]/15 text-[#7DD3FC]"
                       : "border-white/[0.08] bg-white/[0.02] text-[#8E8E99] hover:text-white"
@@ -1325,7 +1325,7 @@ export function PlayerIntelligenceView({
                 aria-label="Filter league region"
                 value={dirRegion}
                 onChange={(e) => setDirRegion(e.target.value)}
-                className="ml-0 sm:ml-1 rounded-lg border border-white/10 bg-white/[0.035] px-2.5 py-1 font-mono text-[10.5px] text-[#E4E4E7] max-w-full"
+                className="ml-0 sm:ml-1 rounded-lg border border-white/10 bg-white/[0.035] px-2.5 py-1 font-mono text-[12px] text-[#E4E4E7] max-w-full"
               >
                 <option value="ALL">All Leagues</option>
                 <option value="LCS / Americas">LCS / Americas</option>
@@ -1335,7 +1335,7 @@ export function PlayerIntelligenceView({
               <div
                 role="group"
                 aria-label="Tier filter"
-                className="inline-flex items-center rounded-lg border border-white/10 bg-white/[0.03] p-0.5 font-mono text-[10.5px]"
+                className="inline-flex items-center rounded-lg border border-white/10 bg-white/[0.03] p-0.5 font-mono text-[12px]"
               >
                 <button
                   type="button"
@@ -1386,7 +1386,7 @@ export function PlayerIntelligenceView({
                 aria-label={t(locale, "sort_by_label")}
                 value={dirSort}
                 onChange={(e) => setDirSort(e.target.value as SortKey)}
-                className="rounded-lg border border-white/10 bg-white/[0.035] px-2.5 py-1.5 font-mono text-[11px] text-[#7DD3FC] max-w-full"
+                className="rounded-lg border border-white/10 bg-white/[0.035] px-2.5 py-1.5 font-mono text-[12px] text-[#7DD3FC] max-w-full"
               >
                 <option value="avg_gd14">{t(locale, "sort_by_label")}: GD@14m</option>
                 <option value="avg_gpm">{t(locale, "sort_by_label")}: GPM</option>
@@ -1413,7 +1413,7 @@ export function PlayerIntelligenceView({
                     { id: "players-csv", duration: 2200 }
                   );
                 }}
-                className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1.5 font-mono text-[11px] font-semibold text-[#E2E8F0] hover:bg-white/[0.12] hover:text-white disabled:opacity-40 cursor-pointer tabular-nums"
+                className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1.5 font-mono text-[12px] font-semibold text-[#E2E8F0] hover:bg-white/[0.12] hover:text-white disabled:opacity-40 cursor-pointer tabular-nums"
               >
                 <Download className="h-3.5 w-3.5 text-[#38BDF8]" />
                 <span>
@@ -1424,21 +1424,21 @@ export function PlayerIntelligenceView({
           </div>
 
           {loadingGlobal && (
-            <div className="font-mono text-[11px] text-[#7DD3FC]">{t(locale, "loading_team")}</div>
+            <div className="font-mono text-[12px] text-[#7DD3FC]">{t(locale, "loading_team")}</div>
           )}
 
-          <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-[#94A3B8]">
+          <div className="flex items-center justify-between gap-2 text-[12px] font-mono text-[#94A3B8]">
             <span>
               Showing <strong className="text-[#F6F5F1]">{filteredDirectory.length}</strong> of{" "}
               {totalDirectoryCount} starters
               {dirTier1Only ? " (Tier-1 only)" : " (All tiers)"}
             </span>
-            <span className="sm:hidden text-[10px] text-[#7DD3FC]">Swipe table →</span>
+            <span className="sm:hidden text-[12px] text-[#7DD3FC]">Swipe table →</span>
           </div>
 
           <div className="overflow-x-auto max-w-full -mx-1 px-1">
-            <table className="w-full min-w-[780px] text-left font-mono text-[11.5px] tabular-nums">
-              <thead className="border-b border-white/10 text-[10px] uppercase text-[#8E8E99]">
+            <table className="w-full min-w-[780px] text-left font-mono text-[12px] tabular-nums">
+              <thead className="border-b border-white/10 text-[12px] uppercase text-[#8E8E99]">
                 <tr>
                   <th className="sticky left-0 z-10 bg-[var(--bg-surface)] py-2 pr-2">Player</th>
                   <th className="py-2 px-2">Team</th>
@@ -1540,7 +1540,7 @@ export function PlayerIntelligenceView({
                   >
                     <td className="sticky left-0 z-10 bg-[var(--bg-surface)] py-2 pr-2">
                       <div className="flex items-center gap-2">
-                        <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[9.5px] text-[#38BDF8]">
+                        <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[12px] text-[#38BDF8]">
                           {roleLabel(p.role, locale)}
                         </span>
                         <span className="font-sans text-[13px] font-semibold text-[#F6F5F1]">
@@ -1550,13 +1550,13 @@ export function PlayerIntelligenceView({
                     </td>
                     <td className="py-2 px-2 font-sans text-[12px] text-[#A1A1AA]">
                       {p.team_name}{" "}
-                      <span className="font-mono text-[9.5px] text-[#71717A]">({p.era_label})</span>
+                      <span className="font-mono text-[12px] text-[#71717A]">({p.era_label})</span>
                     </td>
                     <td className="py-2 px-2">
                       <span className={p.win_rate >= 0.55 ? "text-[#34D399]" : p.win_rate < 0.45 ? "text-[#FB7185]" : "text-[#E4E4E7]"}>
                         {Math.round(p.win_rate * 100)}%
                       </span>{" "}
-                      <span className="text-[10px] text-[#71717A]">({p.games} {p.games === 1 ? "game" : "games"})</span>
+                      <span className="text-[12px] text-[#71717A]">({p.games} {p.games === 1 ? "game" : "games"})</span>
                     </td>
                     <td className="py-2 px-2">
                       {p.avg_gd14 !== null ? (
@@ -1590,7 +1590,7 @@ export function PlayerIntelligenceView({
                     <td className="py-2 px-2 text-[#7DD3FC]">{p.avg_vision_per_min?.toFixed(2) ?? "—"}</td>
                     <td className="py-2 px-2 whitespace-nowrap">
                       <span className="font-semibold text-[#F6F5F1]">{p.comfort_count_ge3} pool</span>
-                      <span className="text-[10px] text-[#71717A]">/{p.played_distinct}</span>
+                      <span className="text-[12px] text-[#71717A]">/{p.played_distinct}</span>
                     </td>
                     <td className="py-2 pl-2">
                       <div className="flex items-center gap-1">
@@ -1606,13 +1606,13 @@ export function PlayerIntelligenceView({
           </div>
           {filteredDirectory.length > 60 && (
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-3 text-[12px]">
-              <span className="font-mono text-[11px] text-[#94A3B8] tabular-nums">
+              <span className="font-mono text-[12px] text-[#94A3B8] tabular-nums">
                 Showing {showAllDirRows ? filteredDirectory.length : 60} of {filteredDirectory.length} players
               </span>
               <button
                 type="button"
                 onClick={() => setShowAllDirRows((v) => !v)}
-                className="tactical-btn rounded-lg border border-[#38BDF8]/40 bg-[#38BDF8]/12 px-3 py-1 text-[11.5px] font-semibold text-[#7DD3FC] hover:bg-[#38BDF8]/22 cursor-pointer"
+                className="tactical-btn rounded-lg border border-[#38BDF8]/40 bg-[#38BDF8]/12 px-3 py-1 text-[12px] font-semibold text-[#7DD3FC] hover:bg-[#38BDF8]/22 cursor-pointer"
               >
                 {showAllDirRows ? "Show Top 60" : `Show All ${filteredDirectory.length} Players`}
               </button>
@@ -1696,7 +1696,7 @@ export function PlayerIntelligenceView({
               <>
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
-                <div className="font-mono text-[10.5px] uppercase tracking-wider text-[#38BDF8]">
+                <div className="font-mono text-[12px] uppercase tracking-wider text-[#38BDF8]">
                   {roleLabel(inspectedGlobal.player.role, locale)} · {inspectedGlobal.team.team_name} ·{" "}
                   {hdrEraLabel}
                 </div>
@@ -1706,7 +1706,7 @@ export function PlayerIntelligenceView({
               </div>
               <div
                 data-testid="player-dossier-header-kpis"
-                className="flex flex-wrap gap-2 font-mono text-[11px] tabular-nums"
+                className="flex flex-wrap gap-2 font-mono text-[12px] tabular-nums"
               >
                 <span className="luxury-card rounded-lg px-3 py-1.5">
                   WR <strong className="text-[#34D399]">{Math.round(hdrWr * 100)}%</strong> (
@@ -1731,7 +1731,7 @@ export function PlayerIntelligenceView({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5 font-mono text-[11px] tabular-nums">
+            <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5 font-mono text-[12px] tabular-nums">
               {(
                 [
                   [
@@ -1749,7 +1749,7 @@ export function PlayerIntelligenceView({
                 ] as const
               ).map(([lbl, val]) => (
                 <div key={lbl} className="luxury-card rounded-lg p-3">
-                  <div className="text-[9.5px] uppercase text-[#8E8E99]">{lbl}</div>
+                  <div className="text-[12px] uppercase text-[#8E8E99]">{lbl}</div>
                   <div className="mt-1 text-[16px] font-semibold text-[#F6F5F1]">{val}</div>
                 </div>
               ))}
@@ -1775,7 +1775,7 @@ export function PlayerIntelligenceView({
                         Official Tournaments Played (2025–2026 GRID)
                       </span>
                       {inspectedPlayerFilm && inspectedPlayerFilm.totalGamesAll > 0 && (
-                        <span className="rounded-md border border-amber-400/35 bg-amber-500/14 px-2 py-0.5 font-mono text-[10.5px] font-semibold text-amber-200 tabular-nums">
+                        <span className="rounded-md border border-amber-400/35 bg-amber-500/14 px-2 py-0.5 font-mono text-[12px] font-semibold text-amber-200 tabular-nums">
                           Showcase Replays Only ({inspectedPlayerFilm.totalGamesAll} of {inspectedGlobal.player.games} games) — Full season pool shown below
                         </span>
                       )}
@@ -1792,7 +1792,7 @@ export function PlayerIntelligenceView({
                             role: inspectedGlobal.player.role,
                           })
                         }
-                        className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-white/[0.06] px-2.5 py-1 text-[11.5px] font-medium text-white hover:bg-white/12 cursor-pointer"
+                        className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-white/[0.06] px-2.5 py-1 text-[12px] font-medium text-white hover:bg-white/12 cursor-pointer"
                       >
                         <Film className="h-3.5 w-3.5 text-[#60A5FA]" />
                         <span>
@@ -1800,7 +1800,7 @@ export function PlayerIntelligenceView({
                         </span>
                       </button>
                     ) : (
-                      <span className="text-[11px] text-[#8E8E99]">
+                      <span className="text-[12px] text-[#8E8E99]">
                         Public showcase: click any tournament for meta shift
                       </span>
                     )}
@@ -1812,7 +1812,7 @@ export function PlayerIntelligenceView({
                           key={evName}
                           type="button"
                           onClick={() => onOpenPatchIntel?.({ mode: "tournament", tournament: evName })}
-                          className="rounded-lg bg-white/[0.05] px-2.5 py-1 text-[11.5px] font-medium text-[#E4E4E7] hover:bg-white/12 hover:text-white cursor-pointer"
+                          className="rounded-lg bg-white/[0.05] px-2.5 py-1 text-[12px] font-medium text-[#E4E4E7] hover:bg-white/12 hover:text-white cursor-pointer"
                         >
                           {evName} →
                         </button>
@@ -1831,7 +1831,7 @@ export function PlayerIntelligenceView({
                         <Trophy className="h-3.5 w-3.5" />
                         Tournament & Season Champion Splits
                       </span>
-                      <div className="inline-flex rounded-lg bg-black/45 p-0.5 text-[11px] tabular-nums">
+                      <div className="inline-flex rounded-lg bg-black/45 p-0.5 text-[12px] tabular-nums">
                         {(
                           [
                             ["all", "All", inspectedPlayerFilm.totalGamesAll],
@@ -1862,7 +1862,7 @@ export function PlayerIntelligenceView({
                           type="button"
                           onClick={() => setIncludeOffRoleFilm((v) => !v)}
                           title="Toggle off-role cameo games played on this roster"
-                          className={`rounded-lg border px-2.5 py-0.5 font-mono text-[10.5px] font-semibold cursor-pointer ${
+                          className={`rounded-lg border px-2.5 py-0.5 font-mono text-[12px] font-semibold cursor-pointer ${
                             includeOffRoleFilm
                               ? "border-amber-400/50 bg-amber-500/20 text-amber-200"
                               : "border-white/15 bg-white/[0.04] text-[#94A3B8] hover:text-white"
@@ -1887,7 +1887,7 @@ export function PlayerIntelligenceView({
                           initialEvent: playerEventFilter !== "ALL" ? playerEventFilter : undefined,
                         })
                       }
-                      className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-white/[0.06] px-2.5 py-1 text-[11.5px] font-medium text-white hover:bg-white/12 cursor-pointer"
+                      className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-white/[0.06] px-2.5 py-1 text-[12px] font-medium text-white hover:bg-white/12 cursor-pointer"
                     >
                       <Film className="h-3.5 w-3.5 text-[#60A5FA]" />
                       <span>Open All Matches in Film Room</span>
@@ -1899,7 +1899,7 @@ export function PlayerIntelligenceView({
                     <button
                       type="button"
                       onClick={() => setPlayerEventFilter("ALL")}
-                      className={`rounded-lg px-2.5 py-1 text-[11.5px] font-medium tabular-nums cursor-pointer ${
+                      className={`rounded-lg px-2.5 py-1 text-[12px] font-medium tabular-nums cursor-pointer ${
                         playerEventFilter === "ALL"
                           ? "bg-[#3B82F6]/20 text-[#93C5FD] ring-1 ring-inset ring-[#3B82F6]/45 font-semibold"
                           : "bg-white/[0.04] text-[#A1A1AA] hover:bg-white/[0.08] hover:text-white"
@@ -1920,14 +1920,14 @@ export function PlayerIntelligenceView({
                           key={ev.event}
                           type="button"
                           onClick={() => setPlayerEventFilter(active ? "ALL" : ev.event)}
-                          className={`rounded-lg px-2.5 py-1 text-[11.5px] font-medium tabular-nums cursor-pointer ${
+                          className={`rounded-lg px-2.5 py-1 text-[12px] font-medium tabular-nums cursor-pointer ${
                             active
                               ? "bg-[#3B82F6]/20 text-[#93C5FD] ring-1 ring-inset ring-[#3B82F6]/45 font-semibold"
                               : "bg-white/[0.04] text-[#D4D4D8] hover:bg-white/[0.08] hover:text-white"
                           }`}
                         >
                           {ev.event}{" "}
-                          <span className="text-[10.5px] text-[#8E8E99]">
+                          <span className="text-[12px] text-[#8E8E99]">
                             {ev.games} {ev.games === 1 ? "game" : "games"} · {Math.round(ev.wr * 100)}%
                           </span>
                         </button>
@@ -1994,8 +1994,8 @@ export function PlayerIntelligenceView({
                 inspectedPlayerFilm &&
                 inspectedPlayerFilm.poolRows.length > 0 ? (
                   <div className="overflow-x-auto max-w-full">
-                    <table className="w-full text-left font-mono text-[11.5px] tabular-nums">
-                      <thead className="border-b border-white/10 text-[10px] uppercase text-[#8E8E99]">
+                    <table className="w-full text-left font-mono text-[12px] tabular-nums">
+                      <thead className="border-b border-white/10 text-[12px] uppercase text-[#8E8E99]">
                         <tr>
                           <th className="py-2 pr-2">Champion</th>
                           <th className="py-2 px-1.5">W–L</th>
@@ -2064,7 +2064,7 @@ export function PlayerIntelligenceView({
                               {row.blind}/{row.counter}
                             </td>
                             <td className="py-2 pl-1.5 text-right">
-                              <span className="inline-flex items-center gap-1 rounded-md bg-white/[0.06] px-2 py-0.5 text-[10.5px] text-white">
+                              <span className="inline-flex items-center gap-1 rounded-md bg-white/[0.06] px-2 py-0.5 text-[12px] text-white">
                                 <Film className="h-3 w-3 text-[#60A5FA]" />
                                 {row.games} {row.games === 1 ? "game" : "games"}
                               </span>
@@ -2098,13 +2098,13 @@ export function PlayerIntelligenceView({
                     <button
                       type="button"
                       onClick={() => onOpenFilmRoom({ champion: matrixChamp })}
-                      className="tactical-btn inline-flex items-center gap-1 rounded-md border border-[#38BDF8]/45 bg-[#38BDF8]/12 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-[#7DD3FC] hover:bg-[#38BDF8]/22 cursor-pointer"
+                      className="tactical-btn inline-flex items-center gap-1 rounded-md border border-[#38BDF8]/45 bg-[#38BDF8]/12 px-2.5 py-1 font-mono text-[12px] font-semibold text-[#7DD3FC] hover:bg-[#38BDF8]/22 cursor-pointer"
                     >
                       <Film className="h-3 w-3" />
                       Inspect Pro Matches (Film Room)
                     </button>
                   </div>
-                  <div className="mt-1 font-mono text-[10.5px] text-[#8E8E99]">
+                  <div className="mt-1 font-mono text-[12px] text-[#8E8E99]">
                     <Term id="presence" locale={locale}>2026 Tier-1 Presence</Term>:{" "}
                     <strong className="text-[#7DD3FC]">
                       {Math.round((model.champions[matrixChamp]?.patch_presence ?? 0) * 100)}%
@@ -2137,7 +2137,7 @@ export function PlayerIntelligenceView({
                   key={cm.name}
                   type="button"
                   onClick={() => setMatrixChamp(cm.name)}
-                  className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11.5px] cursor-pointer ${
+                  className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[12px] cursor-pointer ${
                     matrixChamp === cm.name
                       ? "border-[#38BDF8]/60 bg-[#38BDF8]/15 font-semibold text-[#7DD3FC]"
                       : "border-white/[0.07] bg-white/[0.035] text-[#D4D4D8] hover:border-white/20"
@@ -2178,22 +2178,22 @@ export function PlayerIntelligenceView({
                           <div className="flex items-center gap-1.5 min-w-0">
                             <span className="truncate text-[13px] font-medium text-[#F6F5F1]">{lc.champ}</span>
                             {lc.avg_gd14 !== null && lc.avg_gd14 <= -150 && (
-                              <span className="shrink-0 rounded bg-amber-500/20 border border-amber-400/35 px-1 py-px font-mono text-[8.5px] font-bold uppercase text-amber-200">
+                              <span className="shrink-0 rounded bg-amber-500/20 border border-amber-400/35 px-1 py-px font-mono text-[12px] font-bold uppercase text-amber-200">
                                 Scaling
                               </span>
                             )}
                           </div>
-                          <div className="font-mono text-[10px] text-[#8E8E99]">
+                          <div className="font-mono text-[12px] text-[#8E8E99]">
                             {roleLabel(lc.role, locale)} · {lc.games} games
                           </div>
                         </div>
                       </button>
                       <div className="flex items-center gap-2 shrink-0">
-                        <div className="text-right font-mono text-[11px] tabular-nums">
+                        <div className="text-right font-mono text-[12px] tabular-nums">
                           <div className={(lc.avg_gd14 ?? 0) >= 0 ? "text-[#34D399] font-semibold" : "text-[#FB7185]"}>
                             {lc.avg_gd14 !== null ? `${lc.avg_gd14 >= 0 ? "+" : ""}${lc.avg_gd14}g @14m` : "—"}
                           </div>
-                          <div className="text-[9.5px] text-[#38BDF8]">
+                          <div className="text-[12px] text-[#38BDF8]">
                             Elo {lc.elo_edge >= 0 ? "+" : ""}
                             {Math.round(lc.elo_edge * 100)}
                             <Pp />
@@ -2248,22 +2248,22 @@ export function PlayerIntelligenceView({
                           <div className="flex items-center gap-1.5 min-w-0">
                             <span className="truncate text-[13px] font-medium text-[#F6F5F1]">vs {lc.vs}</span>
                             {lc.avg_gd14 !== null && lc.avg_gd14 <= -150 && (
-                              <span className="shrink-0 rounded bg-amber-500/20 border border-amber-400/35 px-1 py-px font-mono text-[8.5px] font-bold uppercase text-amber-200">
+                              <span className="shrink-0 rounded bg-amber-500/20 border border-amber-400/35 px-1 py-px font-mono text-[12px] font-bold uppercase text-amber-200">
                                 Outscales
                               </span>
                             )}
                           </div>
-                          <div className="font-mono text-[10px] text-[#8E8E99]">
+                          <div className="font-mono text-[12px] text-[#8E8E99]">
                             {roleLabel(lc.role, locale)} · {lc.games} games
                           </div>
                         </div>
                       </button>
                       <div className="flex items-center gap-2 shrink-0">
-                        <div className="text-right font-mono text-[11px] tabular-nums">
+                        <div className="text-right font-mono text-[12px] tabular-nums">
                           <div className={(lc.avg_gd14 ?? 0) >= 0 ? "text-[#34D399] font-semibold" : "text-[#FB7185]"}>
                             {lc.avg_gd14 !== null ? `${lc.avg_gd14 >= 0 ? "+" : ""}${lc.avg_gd14}g @14m` : "—"}
                           </div>
-                          <div className="text-[9.5px] text-[#7DD3FC]">
+                          <div className="text-[12px] text-[#7DD3FC]">
                             Elo {lc.elo_edge >= 0 ? "+" : ""}
                             {Math.round(lc.elo_edge * 100)}
                             <Pp />
@@ -2318,19 +2318,19 @@ export function PlayerIntelligenceView({
                           <div className="flex items-center gap-1.5">
                             <span className="truncate text-[13px] font-medium text-[#F6F5F1]">+ {d.partner}</span>
                             {eloPp < 0 && (
-                              <span className="rounded bg-white/[0.08] px-1 py-px font-mono text-[8.5px] font-semibold uppercase text-[#CBD5E1] shrink-0">
+                              <span className="rounded bg-white/[0.08] px-1 py-px font-mono text-[12px] font-semibold uppercase text-[#CBD5E1] shrink-0">
                                 High Co-Pick
                               </span>
                             )}
                           </div>
-                          <div className="font-mono text-[10px] text-[#8E8E99]">
+                          <div className="font-mono text-[12px] text-[#8E8E99]">
                             {d.games} pro games
                           </div>
                         </div>
                       </div>
-                      <div className="text-right font-mono text-[11px] tabular-nums">
+                      <div className="text-right font-mono text-[12px] tabular-nums">
                         <div className="font-semibold text-[#7DD3FC]">{d.lift.toFixed(2)}× lift</div>
-                        <div className={eloPp > 0 ? "text-[9.5px] text-[#34D399]" : eloPp < 0 ? "text-[9.5px] text-[#FB7185]" : "text-[9.5px] text-[#94A3B8]"}>
+                        <div className={eloPp > 0 ? "text-[12px] text-[#34D399]" : eloPp < 0 ? "text-[12px] text-[#FB7185]" : "text-[12px] text-[#94A3B8]"}>
                           Elo {eloPp > 0 ? "+" : ""}
                           {eloPp}
                           <Pp insideButton />

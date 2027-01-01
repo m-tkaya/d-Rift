@@ -27,6 +27,8 @@
 | Display / Broadcast | **Archivo** (600–900) | `--font-broadcast` | Wordmark, team matchups, champion calls, KPI figures |
 | Tabular Data | **Schibsted Grotesk** (`tnum`, unslashed zeroes) | `--font-mono` | Win rates, game counts, CI ranges, turn slots, keyboard hints (`font-variant-numeric: tabular-nums`) |
 
+**Size floor:** `12px` for all interface text, modals and drawers included; `11px` inside charts and the map. The only exception is `PrintableStageSheet`, which has to fit one printed page. `web/src/lib/font-floor.test.ts` guards it.
+
 ## Color Tokens
 
 | Token | Light Value | Dark Value | Role |
@@ -38,11 +40,13 @@
 | `--border-subtle` | `#E4E7EC` | `rgba(255,255,255,0.08)` | Primary 1px hairline border |
 | `--ink-primary` | `#0B0F17` | `#F1F5F9` | Primary headings & champion names |
 | `--ink-secondary` | `#344054` | `#CBD5E1` | Supporting copy & stats |
-| `--ink-muted` | `#667085` | `#94A3B8` | Secondary metadata |
-| `--accent-blue` | `#0284C7` | `#38BDF8` | Cloud9 Azure primary CTA, Blue-side rail, focus ring |
-| `--accent-red` | `#E11D48` | `#FB7185` | Red-side rail, Ban CTA, critical alerts |
-| `--accent-emerald` | `#059669` | `#34D399` | Verified `58.57%` ML proof, proven comfort |
-| `--accent-amber` | `#D97706` | `#FBBF24` | Hard Fearless pressure & warnings |
+| `--ink-muted` | `#475467` | `#94A3B8` | Secondary metadata |
+| `--accent-blue` | `#0369A1` | `#38BDF8` | Cloud9 Azure primary CTA, Blue-side rail, focus ring |
+| `--accent-red` | `#BE123C` | `#FB7185` | Red-side rail, Ban CTA, critical alerts |
+| `--accent-emerald` | `#047857` | `#34D399` | Verified `58.57%` ML proof, proven comfort |
+| `--accent-amber` | `#B45309` | `#FBBF24` | Hard Fearless pressure & warnings |
+
+**Contrast rule:** text reaches `4.5:1` on solid backgrounds (`3:1` at 24px, or 18.66px bold) in both themes. The brand hexes (`#0284C7`, `#E11D48`, `#059669`, `#D97706`) stay in component classes for borders, dots and rails; the AA layer in `globals.css` swaps in the darker shade for text and for solid blue and green fills. Inside `.obsidian-stage` text uses the light shades. `web/e2e/readability.spec.ts` measures this on five screens in both themes.
 
 ## Interaction & Motion Grammar (Emil Kowalski Craft)
 

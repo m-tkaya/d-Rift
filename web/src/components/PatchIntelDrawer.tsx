@@ -242,7 +242,7 @@ export function PatchIntelDrawer({
           {/* ================= MODE 1: BY PATCH ================= */}
           {mode === "patch" && activePatchRec && (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[#8E8E99]">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] font-mono text-[#8E8E99]">
                 <span>
                   {activePatchRec.season >= 16
                     ? `Season 16 Tier-1 Meta · Patch ${activePatchRec.patch} (${activePatchRec.games} ${activePatchRec.games === 1 ? "game" : "games"})`
@@ -251,7 +251,7 @@ export function PatchIntelDrawer({
                 {activePatchRec.games < 8 && (
                   <span
                     title="Fewer than 8 pro games on this patch — win rates and presence figures have wide confidence intervals."
-                    className="inline-flex items-center rounded-full border border-amber-400/45 bg-amber-500/18 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-200"
+                    className="inline-flex items-center rounded-full border border-amber-400/45 bg-amber-500/18 px-2 py-0.5 font-mono text-[12px] font-semibold text-amber-200"
                   >
                     Low sample ({activePatchRec.games} {activePatchRec.games === 1 ? "game" : "games"})
                   </span>
@@ -266,15 +266,15 @@ export function PatchIntelDrawer({
                     type="button"
                     onClick={() => setSelectedPatch(p.patch)}
                     title={p.games < 8 ? `Patch ${p.patch} — Low sample (${p.games} ${p.games === 1 ? "game" : "games"})` : `Patch ${p.patch} (${p.games} ${p.games === 1 ? "game" : "games"})`}
-                    className={`rounded-md border px-2 py-1 font-mono text-[10.5px] cursor-pointer ${
+                    className={`rounded-md border px-2 py-1 font-mono text-[12px] cursor-pointer ${
                       activePatchRec.patch === p.patch
                         ? "border-[#38BDF8]/60 bg-[#38BDF8]/15 font-semibold text-[#7DD3FC]"
                         : "border-white/[0.07] bg-white/[0.02] text-[#A1A1AA] hover:text-white"
                     }`}
                   >
-                    Patch {p.patch} <span className="opacity-60">({p.games})</span>
+                    Patch {p.patch} <span>({p.games})</span>
                     {p.games < 8 && (
-                      <span className="ml-1 text-[9px] font-semibold text-amber-300">Low</span>
+                      <span className="ml-1 text-[12px] font-semibold text-amber-300">Low</span>
                     )}
                   </button>
                 ))}
@@ -283,7 +283,7 @@ export function PatchIntelDrawer({
               {/* Season Rules Strip (Verified GRID Season 16 vs Season 15 Rule Context!) */}
               <div className="rounded-xl border border-[#38BDF8]/30 bg-[#38BDF8]/[0.06] px-4 py-3 text-[12px]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 font-mono text-[11px] font-semibold text-[#7DD3FC]">
+                  <div className="flex items-center gap-2 font-mono text-[12px] font-semibold text-[#7DD3FC]">
                     <Sparkles className="h-3.5 w-3.5" />
                     <span>
                       v{activePatchRec.patch} ·{" "}
@@ -294,12 +294,12 @@ export function PatchIntelDrawer({
                           : "Season 15 (2025) Ruleset: Classic Blue=FP1 · 1:30 Camps · 3:30 Scuttle · 6:00 Voidgrubs · 20:00 Atakhan · 25:00 Baron · Hard Fearless"}
                     </span>
                   </div>
-                  <span className="font-mono text-[10px] text-[#A1A1AA]">
+                  <span className="font-mono text-[12px] text-[#A1A1AA]">
                     {activePatchRec.date_min} → {activePatchRec.date_max}
                   </span>
                 </div>
                 {activePatchRec.tournaments.length > 0 && (
-                  <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[12px]">
                     <span className="text-[#8E8E99]">
                       Tournaments on v{activePatchRec.patch}:
                     </span>
@@ -323,25 +323,25 @@ export function PatchIntelDrawer({
               {/* 4 Patch Tempo KPIs */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 font-mono tabular-nums">
                 <div className="luxury-card rounded-xl p-3">
-                  <div className="flex items-center justify-between gap-1 text-[9.5px] uppercase text-[#8E8E99]">
+                  <div className="flex items-center justify-between gap-1 text-[12px] uppercase text-[#8E8E99]">
                     <span>Pro Games</span>
                     {activePatchRec.games < 8 && (
-                      <span className="rounded bg-amber-500/20 px-1.5 py-px text-[8.5px] font-bold text-amber-300">
+                      <span className="rounded bg-amber-500/20 px-1.5 py-px text-[12px] font-bold text-amber-300">
                         Low sample
                       </span>
                     )}
                   </div>
                   <div className="mt-0.5 text-[19px] font-bold text-[#F6F5F1]">{activePatchRec.games}</div>
-                  <div className="text-[9.5px] text-[#71717A]">
+                  <div className="text-[12px] text-[#71717A]">
                     <Clock className="inline h-3 w-3 mr-0.5" />
                     {fmtDur(activePatchRec.avg_dur_sec)}
                   </div>
                 </div>
                 <div className="luxury-card rounded-xl p-3">
-                  <div className="flex items-center justify-between gap-1 text-[9.5px] uppercase text-[#8E8E99]">
+                  <div className="flex items-center justify-between gap-1 text-[12px] uppercase text-[#8E8E99]">
                     <span>Blue Side WR</span>
                     {activePatchRec.games < 8 && (
-                      <span className="rounded bg-amber-500/20 px-1.5 py-px text-[8.5px] font-bold text-amber-300">
+                      <span className="rounded bg-amber-500/20 px-1.5 py-px text-[12px] font-bold text-amber-300">
                         Low sample
                       </span>
                     )}
@@ -349,27 +349,27 @@ export function PatchIntelDrawer({
                   <div className="mt-0.5 text-[19px] font-bold text-[#7DD3FC]">
                     {Math.round(activePatchRec.blue_wr * 100)}%
                   </div>
-                  <div className="text-[9.5px] text-[#71717A]">
+                  <div className="text-[12px] text-[#71717A]">
                     Red {Math.round((1 - activePatchRec.blue_wr) * 100)}%
                   </div>
                 </div>
                 <div className="luxury-card rounded-xl p-3">
-                  <div className="text-[9.5px] uppercase text-[#8E8E99]">
+                  <div className="text-[12px] uppercase text-[#8E8E99]">
                     1st Pick (FP) WR
                   </div>
                   <div className="mt-0.5 text-[19px] font-bold text-[#7DD3FC]">
                     {Math.round(activePatchRec.fp_wr * 100)}%
                   </div>
-                  <div className="text-[9.5px] text-[#71717A]">
+                  <div className="text-[12px] text-[#71717A]">
                     SP {Math.round((1 - activePatchRec.fp_wr) * 100)}%
                   </div>
                 </div>
                 <div className="luxury-card rounded-xl p-3">
-                  <div className="text-[9.5px] uppercase text-[#8E8E99]">Red + FP %</div>
+                  <div className="text-[12px] uppercase text-[#8E8E99]">Red + FP %</div>
                   <div className="mt-0.5 text-[19px] font-bold text-[#34D399]">
                     {Math.round(activePatchRec.red_fp_share * 100)}%
                   </div>
-                  <div className="text-[9.5px] text-[#71717A]">
+                  <div className="text-[12px] text-[#71717A]">
                     {activePatchRec.season >= 16 ? "First Selection" : "Pre-2026"}
                   </div>
                 </div>
@@ -379,13 +379,13 @@ export function PatchIntelDrawer({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="bento-card rounded-[26px] p-4 space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[#34D399]">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[12px] font-semibold uppercase tracking-wider text-[#34D399]">
                       <ArrowUpRight className="h-4 w-4" />
                       {t(locale, "patch_risers_heading")}
                     </span>
                   </div>
                   {activePatchRec.prev_baseline_patches.length > 0 && (
-                    <div className="font-mono text-[9.5px] text-[#71717A]">
+                    <div className="font-mono text-[12px] text-[#71717A]">
                       Compared vs: {activePatchRec.prev_baseline_patches.map((p) => `v${p}`).join(", ")}
                     </div>
                   )}
@@ -415,12 +415,12 @@ export function PatchIntelDrawer({
                               <div className="truncate text-[12.5px] font-semibold text-[#F6F5F1]">
                                 {r.champion}
                               </div>
-                              <div className="font-mono text-[9.5px] text-[#8E8E99]">
+                              <div className="font-mono text-[12px] text-[#8E8E99]">
                                 {Math.round(r.prev * 100)}% → {Math.round(r.curr * 100)}%
                               </div>
                             </div>
                           </div>
-                          <span className="shrink-0 rounded bg-[#10B981]/18 px-2 py-0.5 font-mono text-[11px] font-bold text-[#34D399]">
+                          <span className="shrink-0 rounded bg-[#10B981]/18 px-2 py-0.5 font-mono text-[12px] font-bold text-[#34D399]">
                             +{Math.round(r.delta * 100)}
                             <Pp insideButton />
                           </span>
@@ -432,13 +432,13 @@ export function PatchIntelDrawer({
 
                 <div className="bento-card rounded-[26px] p-4 space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[#FB7185]">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[12px] font-semibold uppercase tracking-wider text-[#FB7185]">
                       <ArrowDownRight className="h-4 w-4" />
                       {t(locale, "patch_fallers_heading")}
                     </span>
                   </div>
                   {activePatchRec.prev_baseline_patches.length > 0 && (
-                    <div className="font-mono text-[9.5px] text-[#71717A]">
+                    <div className="font-mono text-[12px] text-[#71717A]">
                       Compared vs: {activePatchRec.prev_baseline_patches.map((p) => `v${p}`).join(", ")}
                     </div>
                   )}
@@ -468,12 +468,12 @@ export function PatchIntelDrawer({
                               <div className="truncate text-[12.5px] font-semibold text-[#F6F5F1]">
                                 {f.champion}
                               </div>
-                              <div className="font-mono text-[9.5px] text-[#8E8E99]">
+                              <div className="font-mono text-[12px] text-[#8E8E99]">
                                 {Math.round(f.prev * 100)}% → {Math.round(f.curr * 100)}%
                               </div>
                             </div>
                           </div>
-                          <span className="shrink-0 rounded bg-[#E5485E]/15 px-2 py-0.5 font-mono text-[11px] font-bold text-[#FB7185]">
+                          <span className="shrink-0 rounded bg-[#E5485E]/15 px-2 py-0.5 font-mono text-[12px] font-bold text-[#FB7185]">
                             {Math.round(f.delta * 100)}
                             <Pp insideButton />
                           </span>
@@ -487,10 +487,10 @@ export function PatchIntelDrawer({
               {/* Top Priority Champions on This Patch */}
               <div className="bento-card rounded-[26px] p-4 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[#7DD3FC]">
+                  <span className="font-mono text-[12px] font-semibold uppercase tracking-wider text-[#7DD3FC]">
                     {t(locale, "patch_top_priority_heading")} (v{activePatchRec.patch})
                   </span>
-                  <span className="font-mono text-[9.5px] text-[#8E8E99]">
+                  <span className="font-mono text-[12px] text-[#8E8E99]">
                     Click champion to inspect patch matches
                   </span>
                 </div>
@@ -515,13 +515,13 @@ export function PatchIntelDrawer({
                           <div className="truncate text-[12.5px] font-semibold text-[#F6F5F1]">
                             {cm.champion}
                           </div>
-                          <div className="font-mono text-[9.5px] text-[#8E8E99]">
+                          <div className="font-mono text-[12px] text-[#8E8E99]">
                             P {Math.round(cm.pick_rate * 100)}% · B {Math.round(cm.ban_rate * 100)}%
                             {cm.wr !== null ? ` · WR ${Math.round(cm.wr * 100)}%` : ""}
                           </div>
                         </div>
                       </div>
-                      <span className="font-mono text-[11px] font-bold text-[#7DD3FC]">
+                      <span className="font-mono text-[12px] font-bold text-[#7DD3FC]">
                         {Math.round(cm.presence * 100)}%
                       </span>
                     </button>
@@ -534,7 +534,7 @@ export function PatchIntelDrawer({
           {/* ================= MODE 2: BY TOURNAMENT ================= */}
           {mode === "tournament" && activeTournamentRec && (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[#8E8E99]">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] font-mono text-[#8E8E99]">
                 <span>
                   {activeTournamentRec.season >= 16
                     ? `Season 16 Corpus · ${activeTournamentRec.games} ${activeTournamentRec.games === 1 ? "game" : "games"} in ${activeTournamentRec.event}`
@@ -544,13 +544,13 @@ export function PatchIntelDrawer({
               <div className="bento-card rounded-[26px] p-5 space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <div className="font-mono text-[10px] uppercase tracking-wider text-[#38BDF8]">
+                    <div className="font-mono text-[12px] uppercase tracking-wider text-[#38BDF8]">
                       {activeTournamentRec.region} · S{activeTournamentRec.season}
                     </div>
                     <h3 className="mt-0.5 font-display text-[26px] font-semibold uppercase text-[#F6F5F1] leading-none">
                       {activeTournamentRec.event}
                     </h3>
-                    <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[10.5px] text-[#8E8E99]">
+                    <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[12px] text-[#8E8E99]">
                       <span className="inline-flex items-center gap-1">
                         <Calendar className="h-3 w-3" />
                         {activeTournamentRec.date_min} → {activeTournamentRec.date_max}
@@ -575,7 +575,7 @@ export function PatchIntelDrawer({
 
                 {/* Exact Patches Played Timeline Inside This Tournament! */}
                 <div className="space-y-2 border-t border-white/[0.06] pt-3.5">
-                  <div className="font-mono text-[10.5px] uppercase tracking-wider text-[#7DD3FC]">
+                  <div className="font-mono text-[12px] uppercase tracking-wider text-[#7DD3FC]">
                     {t(locale, "patch_tournament_timeline")} ({activeTournamentRec.patches.length})
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
@@ -600,20 +600,20 @@ export function PatchIntelDrawer({
                           <span className="text-[15px] font-bold text-[#7DD3FC]">v{ps.patch}</span>
                           <div className="flex items-center gap-1">
                             {ps.games < 8 && (
-                              <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">
+                              <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[12px] font-bold text-amber-300">
                                 Low sample
                               </span>
                             )}
-                            <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-[#E4E4E7]">
+                            <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[12px] text-[#E4E4E7]">
                               {ps.games} {ps.games === 1 ? "game" : "games"}
                             </span>
                           </div>
                         </div>
-                        <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] text-[#8E8E99]">
+                        <div className="mt-1.5 flex items-center justify-between font-mono text-[12px] text-[#8E8E99]">
                           <span>Blue {Math.round(ps.blue_wr * 100)}%</span>
                           <span>Red+FP {Math.round(ps.red_fp_share * 100)}%</span>
                         </div>
-                        <div className="mt-1 font-mono text-[9.5px] text-[#38BDF8]">
+                        <div className="mt-1 font-mono text-[12px] text-[#38BDF8]">
                           {hasPatchCard ? "Inspect Tier-1 patch shift →" : "Open patch matches →"}
                         </div>
                       </button>
@@ -626,7 +626,7 @@ export function PatchIntelDrawer({
               {/* Tournament Top Picks & Top Bans */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="bento-card rounded-[26px] p-4 space-y-2.5">
-                  <div className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[#7DD3FC]">
+                  <div className="font-mono text-[12px] font-semibold uppercase tracking-wider text-[#7DD3FC]">
                     Most Picked in Tournament
                   </div>
                   <div className="space-y-1.5">
@@ -651,7 +651,7 @@ export function PatchIntelDrawer({
                           />
                           <span className="text-[12.5px] font-medium text-[#F6F5F1]">{tp.champion}</span>
                         </div>
-                        <span className="font-mono text-[11px] text-[#7DD3FC]">
+                        <span className="font-mono text-[12px] text-[#7DD3FC]">
                           {Math.round(tp.rate * 100)}% ({tp.count} {tp.count === 1 ? "game" : "games"})
                         </span>
                       </button>
@@ -660,7 +660,7 @@ export function PatchIntelDrawer({
                 </div>
 
                 <div className="bento-card rounded-[26px] p-4 space-y-2.5">
-                  <div className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[#FB7185]">
+                  <div className="font-mono text-[12px] font-semibold uppercase tracking-wider text-[#FB7185]">
                     Most Banned in Tournament
                   </div>
                   <div className="space-y-1.5">
@@ -686,7 +686,7 @@ export function PatchIntelDrawer({
                           />
                           <span className="text-[12.5px] font-medium text-[#F6F5F1]">{tb.champion}</span>
                         </div>
-                        <span className="font-mono text-[11px] text-[#FB7185]">
+                        <span className="font-mono text-[12px] text-[#FB7185]">
                           {Math.round(tb.rate * 100)}% ({tb.count} {tb.count === 1 ? "game" : "games"})
                         </span>
                       </button>
@@ -708,7 +708,7 @@ export function PatchIntelDrawer({
                       key={rf}
                       type="button"
                       onClick={() => setOrderRoleFilter(rf)}
-                      className={`rounded-md px-3 py-1 text-[11.5px] font-medium cursor-pointer ${
+                      className={`rounded-md px-3 py-1 text-[12px] font-medium cursor-pointer ${
                         orderRoleFilter === rf
                           ? "bg-white text-[#09090B] font-semibold"
                           : "text-[#8E8E99] hover:text-white"
@@ -718,7 +718,7 @@ export function PatchIntelDrawer({
                     </button>
                   ))}
                 </div>
-                <span className="font-mono text-[10.5px] text-[#8E8E99]">
+                <span className="font-mono text-[12px] text-[#8E8E99]">
                   2025–2026 All-Corpus (1,684 games) · 20-turn pro drafts · ≥12 picks
                 </span>
               </div>
@@ -744,7 +744,7 @@ export function PatchIntelDrawer({
                   <div key={col.title} className="studio-surface rounded-2xl p-4 space-y-3">
                     <div>
                       <div className="text-[13.5px] font-semibold text-white">{col.title}</div>
-                      <div className="text-[11px] text-[#8E8E99]">{col.sub}</div>
+                      <div className="text-[12px] text-[#8E8E99]">{col.sub}</div>
                     </div>
                     <div className="space-y-2">
                       {col.rows.map((cm) => {
@@ -766,7 +766,7 @@ export function PatchIntelDrawer({
                                 <span className="truncate text-[12.5px] font-semibold text-white">
                                   {cm.name}
                                 </span>
-                                <span className={`font-mono text-[11px] font-bold tabular-nums ${col.textColor}`}>
+                                <span className={`font-mono text-[12px] font-bold tabular-nums ${col.textColor}`}>
                                   #{slot.toFixed(1)}
                                   <span className="ml-1 font-normal text-[#71717A]">({cm.pro_picks} {cm.pro_picks === 1 ? "game" : "games"})</span>
                                 </span>
@@ -793,7 +793,7 @@ export function PatchIntelDrawer({
                     <div className="text-[13.5px] font-semibold text-white">
                       True Same-Role Blind Pick Reliability (Prolytics Standard)
                     </div>
-                    <div className="text-[11px] text-[#8E8E99]">
+                    <div className="text-[12px] text-[#8E8E99]">
                       Measured strictly when locked BEFORE the opponent reveals the same lane (≥8 blind games)
                     </div>
                   </div>
@@ -816,13 +816,13 @@ export function PatchIntelDrawer({
                           <ChampAvatar name={cm.name} ddKey={cm.dd_key} size="xs" />
                           <div className="min-w-0">
                             <div className="truncate text-[12.5px] font-semibold text-white">{cm.name}</div>
-                            <div className="font-mono text-[10px] text-[#8E8E99]">
+                            <div className="font-mono text-[12px] text-[#8E8E99]">
                               Blind {br}% · {cm.blind_games} {cm.blind_games === 1 ? "game" : "games"}
                             </div>
                           </div>
                         </div>
                         <span
-                          className={`shrink-0 rounded-md px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums ${
+                          className={`shrink-0 rounded-md px-2 py-0.5 font-mono text-[12px] font-bold tabular-nums ${
                             bwr >= 53
                               ? "bg-[#10B981]/18 text-[#34D399]"
                               : bwr <= 45

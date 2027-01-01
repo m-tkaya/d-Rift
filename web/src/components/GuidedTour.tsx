@@ -287,7 +287,7 @@ export function GuidedTour({
       >
         <div className="flex items-start justify-between gap-3">
           <div className="space-y-1">
-            <div className="flex items-center gap-2 font-mono text-[10.5px] font-semibold text-[#7DD3FC]">
+            <div className="flex items-center gap-2 font-mono text-[12px] font-semibold text-[#7DD3FC]">
               <Play className="h-3 w-3" />
               <span>
                 Step {stepIdx + 1} of {GUIDED_TOUR_STEPS.length}

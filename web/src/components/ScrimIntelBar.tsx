@@ -201,18 +201,18 @@ export function ScrimIntelBar({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#A78BFA]/30 bg-[#A78BFA]/15 px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-wide text-[#DDD6FE]">
+          <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#A78BFA]/30 bg-[#A78BFA]/15 px-2 py-0.5 text-[12px] font-bold uppercase tracking-wide text-[#DDD6FE]">
             <Radar className="h-3 w-3 text-[#C4B5FD]" />
             <span>{t(locale, "scrim_intel_badge")}</span>
             {entries.length > 0 && (
-              <span className="rounded bg-[#A78BFA]/25 px-1 font-mono text-[10px] text-white">
+              <span className="rounded bg-[#A78BFA]/25 px-1 font-mono text-[12px] text-white">
                 {entries.length}
               </span>
             )}
           </span>
 
           {entries.length === 0 ? (
-            <span className="text-[11.5px] text-[#94A3B8]">
+            <span className="text-[12px] text-[#94A3B8]">
               {t(locale, "scrim_empty_hint")}
             </span>
           ) : (
@@ -221,7 +221,7 @@ export function ScrimIntelBar({
                 <span
                   key={entry.id}
                   title={entry.note || undefined}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 text-[11.5px] ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 text-[12px] ${
                     entry.threat === "must_ban"
                       ? "border-[#F43F5E]/40 bg-[#F43F5E]/14 text-[#FECDD3]"
                       : "border-[#A78BFA]/35 bg-[#A78BFA]/14 text-[#EDE9FE]"
@@ -234,11 +234,11 @@ export function ScrimIntelBar({
                     className="!h-4 !w-4"
                   />
                   <span className="font-semibold text-white">{entry.champion}</span>
-                  <span className="text-[10.5px] opacity-85">
+                  <span className="text-[12px]">
                     {entry.playerName} ({roleLabel(entry.role, locale)})
                   </span>
                   <span
-                    className={`rounded px-1 py-px text-[9px] font-bold uppercase ${
+                    className={`rounded px-1 py-px text-[12px] font-bold uppercase ${
                       entry.threat === "must_ban"
                         ? "bg-[#F43F5E]/30 text-white"
                         : "bg-white/10 text-[#DDD6FE]"
@@ -249,7 +249,7 @@ export function ScrimIntelBar({
                       : t(locale, "scrim_watch")}
                   </span>
                   {entry.note && (
-                    <span className="hidden md:inline max-w-[160px] truncate text-[10.5px] text-[#CBD5E1]">
+                    <span className="hidden md:inline max-w-[160px] truncate text-[12px] text-[#CBD5E1]">
                       · {entry.note}
                     </span>
                   )}
@@ -276,7 +276,7 @@ export function ScrimIntelBar({
               setCsvOpen(false);
               setPasteOpen(true);
             }}
-            className="tactical-btn inline-flex items-center gap-1 rounded-xl border border-[#BAE6FD] bg-[#F0F9FF] px-2.5 py-1 text-[11.5px] font-semibold text-[#0369A1] hover:bg-[#E0F2FE] cursor-pointer shrink-0"
+            className="tactical-btn inline-flex items-center gap-1 rounded-xl border border-[#BAE6FD] bg-[#F0F9FF] px-2.5 py-1 text-[12px] font-semibold text-[#0369A1] hover:bg-[#E0F2FE] cursor-pointer shrink-0"
           >
             <ClipboardPaste className="h-3.5 w-3.5" />
             <span>Paste Pools</span>
@@ -292,7 +292,7 @@ export function ScrimIntelBar({
                 return next;
               });
             }}
-            className={`tactical-btn inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11.5px] font-semibold cursor-pointer shrink-0 ${
+            className={`tactical-btn inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[12px] font-semibold cursor-pointer shrink-0 ${
               csvOpen
                 ? "border-white/25 bg-white/12 text-white"
                 : "border-[#38BDF8]/35 bg-[#38BDF8]/12 text-[#BAE6FD] hover:bg-[#38BDF8]/22 hover:text-white"
@@ -312,7 +312,7 @@ export function ScrimIntelBar({
               });
               window.setTimeout(() => inputRef.current?.focus(), 40);
             }}
-            className={`tactical-btn inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11.5px] font-semibold cursor-pointer shrink-0 ${
+            className={`tactical-btn inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[12px] font-semibold cursor-pointer shrink-0 ${
               formOpen
                 ? "border-white/25 bg-white/12 text-white"
                 : "border-[#A78BFA]/35 bg-[#A78BFA]/14 text-[#DDD6FE] hover:bg-[#A78BFA]/24 hover:text-white"
@@ -330,13 +330,13 @@ export function ScrimIntelBar({
           className="space-y-2.5 pt-2 border-t border-white/[0.08]"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="text-[11.5px] text-[#CBD5E1]">
+            <div className="text-[12px] text-[#CBD5E1]">
               Supports{" "}
-              <code className="rounded bg-white/10 px-1 py-px font-mono text-[10.5px] text-[#7DD3FC]">
+              <code className="rounded bg-white/10 px-1 py-px font-mono text-[12px] text-[#7DD3FC]">
                 champion,role,player,threat,note
               </code>{" "}
               or{" "}
-              <code className="rounded bg-white/10 px-1 py-px font-mono text-[10.5px] text-[#7DD3FC]">
+              <code className="rounded bg-white/10 px-1 py-px font-mono text-[12px] text-[#7DD3FC]">
                 role,player,champion,games,wins
               </code>{" "}
               (max 200 rows · formula-safe · alias &amp; typo aware)
@@ -353,7 +353,7 @@ export function ScrimIntelBar({
               <button
                 type="button"
                 onClick={() => csvFileInputRef.current?.click()}
-                className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[11px] font-semibold text-[#E2E8F0] hover:bg-white/[0.12] cursor-pointer"
+                className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[12px] font-semibold text-[#E2E8F0] hover:bg-white/[0.12] cursor-pointer"
               >
                 <Upload className="h-3 w-3" />
                 <span>Upload .csv</span>
@@ -366,7 +366,7 @@ export function ScrimIntelBar({
                   downloadCsvFile(tpl, `drift-scrim-template-${oppTeam.team_id}.csv`);
                   toast.info("Downloaded & loaded sample Scrim CSV template", { duration: 1800 });
                 }}
-                className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[11px] font-semibold text-[#CBD5E1] hover:bg-white/[0.12] cursor-pointer"
+                className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[12px] font-semibold text-[#CBD5E1] hover:bg-white/[0.12] cursor-pointer"
               >
                 <Download className="h-3 w-3" />
                 <span>Sample Template</span>
@@ -381,11 +381,11 @@ export function ScrimIntelBar({
             onChange={(e) => setCsvText(e.target.value)}
             aria-label="Paste Scrim CSV rows"
             placeholder={"champion,role,player,threat,note\nAurora,mid,Saint,must_ban,4-1 scrim block\nMonkeyKing,jungle,Inspired,watch,paired with Orianna"}
-            className="w-full rounded-xl border border-white/[0.12] bg-black/50 px-3 py-2 font-mono text-[11.5px] text-white placeholder:text-[#64748B] focus:border-[#38BDF8] focus:outline-none"
+            className="w-full rounded-xl border border-white/[0.12] bg-black/50 px-3 py-2 font-mono text-[12px] text-white placeholder:text-[#64748B] focus:border-[#38BDF8] focus:outline-none"
           />
 
           {csvPreview && (
-            <div className="space-y-1.5 text-[11px]">
+            <div className="space-y-1.5 text-[12px]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2 font-mono tabular-nums">
                   <span className="rounded bg-[#10B981]/15 border border-[#10B981]/35 px-2 py-0.5 font-bold text-[#6EE7B7]">
@@ -408,7 +408,7 @@ export function ScrimIntelBar({
                   data-testid="scrim-csv-import-submit"
                   disabled={csvPreview.rows.length === 0}
                   onClick={handleImportCsv}
-                  className="tactical-btn inline-flex items-center gap-1.5 rounded-xl bg-[#38BDF8] px-3 py-1.5 text-[11.5px] font-bold text-[#05070B] hover:bg-[#7DD3FC] disabled:opacity-40 cursor-pointer"
+                  className="tactical-btn inline-flex items-center gap-1.5 rounded-xl bg-[#38BDF8] px-3 py-1.5 text-[12px] font-bold text-[#05070B] hover:bg-[#7DD3FC] disabled:opacity-40 cursor-pointer"
                 >
                   <ShieldAlert className="h-3.5 w-3.5" />
                   <span>
@@ -447,13 +447,13 @@ export function ScrimIntelBar({
                   key={r}
                   type="button"
                   onClick={() => setSelectedRole(r)}
-                  className={`rounded-lg px-2 py-1 text-[11px] font-medium cursor-pointer transition-colors ${
+                  className={`rounded-lg px-2 py-1 text-[12px] font-medium cursor-pointer transition-colors ${
                     active
                       ? "bg-[#A78BFA]/28 text-white font-semibold"
                       : "text-[#94A3B8] hover:text-white"
                   }`}
                 >
-                  <span className="font-mono text-[9.5px] opacity-75 mr-1">
+                  <span className="font-mono text-[12px] mr-1">
                     {roleLabel(r, locale)}
                   </span>
                   <span>{pl?.player_name ?? r.toUpperCase()}</span>
@@ -499,7 +499,7 @@ export function ScrimIntelBar({
                       <ChampAvatar name={c.name} ddKey={c.dd_key} size="xs" className="!h-5 !w-5" />
                       <span className="truncate font-medium">{c.name}</span>
                     </span>
-                    <span className="font-mono text-[10px] text-[#94A3B8]">
+                    <span className="font-mono text-[12px] text-[#94A3B8]">
                       {Math.round(c.patch_presence * 100)}%
                     </span>
                   </button>
@@ -509,7 +509,7 @@ export function ScrimIntelBar({
           </div>
 
           {/* 3. Threat Priority Toggle */}
-          <div className="inline-flex rounded-xl bg-black/45 border border-white/[0.08] p-0.5 text-[11px]">
+          <div className="inline-flex rounded-xl bg-black/45 border border-white/[0.08] p-0.5 text-[12px]">
             <button
               type="button"
               onClick={() => setThreat("must_ban")}

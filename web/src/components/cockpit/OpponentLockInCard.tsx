@@ -87,14 +87,14 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
           />
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-[#DC2626]">
+              <span className="text-[12px] font-bold uppercase tracking-wider text-[#DC2626]">
                 {oppTeam.team_name} PICK READ
               </span>
               <span className="font-broadcast text-[17px] font-extrabold uppercase tracking-tight text-[#0F172A] leading-none">
                 {intel.champion}
               </span>
               <span
-                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${verdictStyle(
+                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[12px] font-bold uppercase tracking-wide ${verdictStyle(
                   intel.verdict
                 )}`}
               >
@@ -115,7 +115,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                     key={ch}
                     type="button"
                     onClick={() => onSelectOppChamp(ch)}
-                    className={`rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold transition-colors cursor-pointer ${
+                    className={`rounded-md px-1.5 py-0.5 text-[12px] font-semibold transition-colors cursor-pointer ${
                       isSelected
                         ? "bg-[#DC2626] text-white"
                         : "text-[#475569] hover:text-[#0F172A]"
@@ -133,7 +133,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
             onClick={() => setExpanded((v) => !v)}
             aria-expanded={expanded}
             aria-label={expanded ? "Collapse" : "Expand"}
-            className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-[#E2E5EC] bg-[#F8F9FB] px-2 py-1 text-[10.5px] font-semibold text-[#334155] hover:bg-[#EEF0F4] hover:text-[#0F172A] cursor-pointer"
+            className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-[#E2E5EC] bg-[#F8F9FB] px-2 py-1 text-[12px] font-semibold text-[#334155] hover:bg-[#EEF0F4] hover:text-[#0F172A] cursor-pointer"
           >
             <span>{expanded ? "Hide" : "Details"}</span>
             <ChevronDown
@@ -151,26 +151,26 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
       {expanded && (
         <div className="space-y-2 border-t border-[#EEF0F4] pt-2">
           {/* Row A: Global Meta Roles vs Opponent's Actual 5-Starter Pools */}
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
             <div className="flex flex-wrap items-center gap-1">
-              <span className="text-[10px] font-bold uppercase tracking-wide text-[#64748B]">
+              <span className="text-[12px] font-bold uppercase tracking-wide text-[#64748B]">
                 Pro Meta:
               </span>
               {intel.metaRoles.slice(0, 3).map((mr) => (
                 <span
                   key={mr.role}
-                  className="rounded-md border border-[#E2E5EC] bg-[#F8F9FB] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#334155] tabular-nums"
+                  className="rounded-md border border-[#E2E5EC] bg-[#F8F9FB] px-1.5 py-0.5 font-mono text-[12px] font-semibold text-[#334155] tabular-nums"
                 >
                   {roleLabel(mr.role, locale)} {mr.pct}%
                 </span>
               ))}
-              <span className="font-mono text-[10px] text-[#64748B] tabular-nums">
+              <span className="font-mono text-[12px] text-[#64748B] tabular-nums">
                 ({intel.patchPresencePct}% meta)
               </span>
             </div>
 
             <div className="flex flex-wrap items-center gap-1">
-              <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-[#64748B]">
+              <span className="inline-flex items-center gap-1 text-[12px] font-bold uppercase tracking-wide text-[#64748B]">
                 <UserCheck className="h-3 w-3 text-[#DC2626]" />
                 <span>Opp Roster:</span>
               </span>
@@ -178,7 +178,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                 intel.rosterMatches.map((m) => (
                   <span
                     key={`${m.role}-${m.playerName}`}
-                    className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[10px] tabular-nums ${
+                    className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[12px] tabular-nums ${
                       m.isOffMetaRole
                         ? "border-[#F0ABFC] bg-[#FDF4FF] text-[#A21CAF]"
                         : "border-[#E2E5EC] bg-[#F8F9FB] text-[#334155]"
@@ -190,14 +190,14 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                       {m.games} {m.games === 1 ? "game" : "games"} · {m.wrPct}%
                     </span>
                     {m.isOffMetaRole && (
-                      <span className="rounded bg-[#A21CAF] px-1 text-[9px] font-bold uppercase text-white">
+                      <span className="rounded bg-[#A21CAF] px-1 text-[12px] font-bold uppercase text-white">
                         OFF-META
                       </span>
                     )}
                   </span>
                 ))
               ) : (
-                <span className="inline-flex items-center gap-1 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#DC2626]">
+                <span className="inline-flex items-center gap-1 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-1.5 py-0.5 text-[12px] font-semibold text-[#DC2626]">
                   <ShieldAlert className="h-3 w-3" />
                   0 pro games on starters (meta/scrim pull)
                 </span>
@@ -220,7 +220,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
             return (
             <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
               <div className="min-w-0 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5]/60 px-2.5 py-2 space-y-1.5">
-                <div className="flex flex-wrap items-center justify-between gap-x-1 gap-y-0.5 text-[10.5px] font-bold text-[#047857]">
+                <div className="flex flex-wrap items-center justify-between gap-x-1 gap-y-0.5 text-[12px] font-bold text-[#047857]">
                   <span className="inline-flex items-center gap-1">
                     <Swords className="h-3 w-3" />
                     <span>
@@ -230,7 +230,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                     </span>
                   </span>
                   {canPickCounter && intel.bestCounters.length > 0 && (
-                    <span className="text-[9.5px] font-mono uppercase text-[#059669]">
+                    <span className="text-[12px] font-mono uppercase text-[#059669]">
                       Click to Pick
                     </span>
                   )}
@@ -249,12 +249,12 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                             className="!w-5 !h-5"
                           />
                           <div className="min-w-0 text-left leading-tight">
-                            <div className="flex flex-wrap items-center gap-x-1 gap-y-0 text-[11px] font-bold text-[#0F172A]">
+                            <div className="flex flex-wrap items-center gap-x-1 gap-y-0 text-[12px] font-bold text-[#0F172A]">
                               <span className="break-words">{ctr.champion}</span>
                               {ctr.counterType === "scaling_counter" && (
                                 <span
                                   title="Concedes early lane gold (negative GD@14m) but outscales to win the game"
-                                  className="rounded bg-[#EDE9FE] px-1 py-px font-mono text-[8.5px] font-bold uppercase text-[#6D28D9]"
+                                  className="rounded bg-[#EDE9FE] px-1 py-px font-mono text-[12px] font-bold uppercase text-[#6D28D9]"
                                 >
                                   Outscales
                                 </span>
@@ -262,14 +262,14 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                               {showElo && (
                                 <span
                                   title="Pure lane win-rate edge after adjusting for team Elo (LoLalytics Delta-2)"
-                                  className="font-mono text-[9.5px] text-[#059669] tabular-nums"
+                                  className="font-mono text-[12px] text-[#059669] tabular-nums"
                                 >
                                   +{ctr.eloEdgePct}% edge
                                 </span>
                               )}
                               {showGd && ctr.avgGd14 !== null && (
                                 <span
-                                  className={`font-mono text-[9.5px] tabular-nums ${
+                                  className={`font-mono text-[12px] tabular-nums ${
                                     ctr.avgGd14 >= 0 ? "text-[#059669]" : "text-[#B45309]"
                                   }`}
                                 >
@@ -282,7 +282,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                                     ? `Low pro sample (${ctr.games} ${ctr.games === 1 ? "game" : "games"}) — interpret cautiously`
                                     : `${ctr.games} pro ${ctr.games === 1 ? "game" : "games"}`
                                 }
-                                className={`font-mono text-[8.5px] tabular-nums ${
+                                className={`font-mono text-[12px] tabular-nums ${
                                   ctr.lowSample
                                     ? "rounded bg-[#FEF3C7] px-1 text-[#B45309] font-semibold"
                                     : "text-[#64748B]"
@@ -291,7 +291,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                                 {ctr.games} {ctr.games === 1 ? "game" : "games"}{ctr.lowSample ? "!" : ""}
                               </span>
                             </div>
-                            <div className="break-words font-mono text-[9.5px] text-[#475569] tabular-nums">
+                            <div className="break-words font-mono text-[12px] text-[#475569] tabular-nums">
                               {ctr.ourPlayerName} ({roleLabel(ctr.role, locale)}) ·{" "}
                               {ctr.ourPlayerGames > 0
                                 ? `${ctr.ourPlayerGames} ${ctr.ourPlayerGames === 1 ? "game" : "games"} · ${ctr.ourPlayerWrPct}%`
@@ -326,7 +326,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                     );
                     if (matchedLane && matchedLane.ourChamp) {
                       return (
-                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#334155]">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-[#334155]">
                           <ChampAvatar
                             name={matchedLane.ourChamp}
                             ddKey={model.champions[matchedLane.ourChamp]?.dd_key}
@@ -338,7 +338,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                               {roleLabel(matchedLane.role, locale)} locked: {matchedLane.ourChamp}
                             </strong>
                           </span>
-                          <span className="rounded bg-white border border-[#A7F3D0] px-1.5 py-px font-mono text-[10px] font-semibold text-[#047857] tabular-nums">
+                          <span className="rounded bg-white border border-[#A7F3D0] px-1.5 py-px font-mono text-[12px] font-semibold text-[#047857] tabular-nums">
                             {matchedLane.directPro && matchedLane.directPro.games >= 1 ? (
                               <>
                                 {matchedLane.directPro.eloEdgePp >= 0 ? "+" : ""}
@@ -353,7 +353,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                       );
                     }
                     return (
-                      <div className="text-[10.5px] text-[#64748B]">
+                      <div className="text-[12px] text-[#64748B]">
                         No ≥4 games verified open-role lane counters available.
                       </div>
                     );
@@ -362,13 +362,13 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
               </div>
 
               <div className="min-w-0 rounded-xl border border-[#FDE68A] bg-[#FFFBEB]/70 px-2.5 py-2 space-y-1.5">
-                <div className="flex flex-wrap items-center justify-between gap-x-1 gap-y-0.5 text-[10.5px] font-bold text-[#B45309]">
+                <div className="flex flex-wrap items-center justify-between gap-x-1 gap-y-0.5 text-[12px] font-bold text-[#B45309]">
                   <span className="inline-flex items-center gap-1">
                     <Link2 className="h-3 w-3" />
                     <span>Unlocked 2v2 Threats (Opp)</span>
                   </span>
                   {canBanThreat && (
-                    <span className="text-[9.5px] font-mono uppercase text-[#D97706]">
+                    <span className="text-[12px] font-mono uppercase text-[#D97706]">
                       Click to Ban
                     </span>
                   )}
@@ -386,13 +386,13 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                             className="!w-5 !h-5"
                           />
                           <div className="min-w-0 text-left leading-tight">
-                            <div className="flex flex-wrap items-center gap-x-1 gap-y-0 text-[11px] font-bold text-[#0F172A]">
+                            <div className="flex flex-wrap items-center gap-x-1 gap-y-0 text-[12px] font-bold text-[#0F172A]">
                               <span className="break-words">+{th.partner}</span>
-                              <span className="font-mono text-[9.5px] text-[#B45309] tabular-nums">
+                              <span className="font-mono text-[12px] text-[#B45309] tabular-nums">
                                 {th.lift.toFixed(1)}× ({th.games} games)
                               </span>
                             </div>
-                            <div className="break-words font-mono text-[9.5px] text-[#475569] tabular-nums">
+                            <div className="break-words font-mono text-[12px] text-[#475569] tabular-nums">
                               {th.oppPlayerName} ({roleLabel(th.partnerRole, locale)})
                               {th.oppPlayerGames > 0
                                 ? ` · ${th.oppPlayerGames} ${th.oppPlayerGames === 1 ? "game" : "games"} · ${th.oppPlayerWrPct}%`
@@ -421,7 +421,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                     })}
                   </div>
                 ) : (
-                  <div className="text-[10.5px] text-[#64748B]">
+                  <div className="text-[12px] text-[#64748B]">
                     No open-role high-lift 2v2 synergy threats remaining.
                   </div>
                 )}
