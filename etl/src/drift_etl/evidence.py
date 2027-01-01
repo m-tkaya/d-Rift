@@ -9,7 +9,7 @@ by map side and by patch period instead. A split is dropped when either part hol
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable
-from typing import Any, Callable, Optional
+from typing import Any, Callable
 
 from .stats_utils import parse_patch_tuple
 
@@ -25,11 +25,12 @@ def _partition(
     games: list[dict[str, Any]],
     is_hit: Callable[[dict[str, Any]], bool],
     in_first: Callable[[dict[str, Any]], bool],
-) -> Optional[list[int]]:
+) -> list[int]:
+    """[first k, first n, rest k, rest n], or [] when a part is too small to show."""
     first = [g for g in games if in_first(g)]
     rest = [g for g in games if not in_first(g)]
     if any(0 < len(part) < MIN_SPLIT_GAMES for part in (first, rest)):
-        return None
+        return []
     return [sum(map(is_hit, first)), len(first), sum(map(is_hit, rest)), len(rest)]
 
 
@@ -46,7 +47,7 @@ def _splits(
         "side": _partition(games, is_hit, lambda g: g["macro"][tid]["map_side"] == "blue"),
         "period": _partition(games, is_hit, lambda g: g["patch"] in patches),
     }
-    return {key: val for key, val in parts.items() if val is not None}
+    return {key: val for key, val in parts.items() if val}
 
 
 def win_splits(tid: str, games: list[dict[str, Any]], patches: Collection[str]) -> dict[str, Any]:
